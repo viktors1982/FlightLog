@@ -210,7 +210,7 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
             }
 
             ACTION_SET_SIM_SPEED -> {
-                val spd = intent.getIntExtra(EXTRA_SIM_SPEED, 15).coerceIn(1, 120)
+                val spd = (intent?.getIntExtra(EXTRA_SIM_SPEED, 15) ?: 15).coerceIn(1, 120)
                 simSpeedMultiplier = spd
                 LiveFlightTelemetryBus.update { it.copy(simSpeedMultiplier = spd) }
             }
