@@ -19,7 +19,7 @@
 
     <!-- Cockpit -->
     <string name="cockpit_ready_title">READY FOR DEPARTURE</string>
-    <string name="cockpit_ready_subtitle">Works 100% offline in Airplane Mode · 5,463 airports &amp; planet globe embedded</string>
+    <string name="cockpit_ready_subtitle" formatted="false">Works 100% offline in Airplane Mode · 5,463 airports &amp; planet globe embedded</string>
     <string name="alert_ear_pressure_title">Rapid Cabin Pressure Increase</string>
     <string name="alert_ear_pressure_body">Cabin is descending quickly. Swallow, yawn, or gently equalize ear pressure now to prevent ear discomfort.</string>
 
@@ -174,10 +174,10 @@
     <string name="settings_section_data">Backup &amp; Universal Import</string>
     <string name="settings_section_updates">LogHub Suite Updates</string>
     <string name="settings_loghub_desc">FlightLog is part of the Log Suite (VoltLog, WiCellLog, VektorLog, FlightLog). Use LogHub for verified one-tap &amp; silent background updates.</string>
-    <string name="about_flightlog_body">100% local-first aviation telemetry cockpit, 3D planet globe &amp; offline vector world map (Natural Earth 110m &amp; OurAirports public domain datasets), FAA CARI/ICRP cosmic dose estimator, ICAO/RFI carbon ledger, cabin barometry, turbulence G-meter, and personal flight passport.</string>
+    <string name="about_flightlog_body" formatted="false">100% local-first aviation telemetry cockpit, 3D planet globe &amp; offline vector world map (Natural Earth 110m &amp; OurAirports public domain datasets), FAA CARI/ICRP cosmic dose estimator, ICAO/RFI carbon ledger, cabin barometry, turbulence G-meter, and personal flight passport.</string>
 
     <!-- Onboarding -->
-    <string name="onboard_step1_title">100% Offline Planet Globe</string>
+    <string name="onboard_step1_title" formatted="false">100% Offline Planet Globe</string>
     <string name="onboard_step1_body">FlightLog embeds all 177 world countries, 253 major cities, and 5,463 commercial airports right inside the app so you always know exactly where you are on Earth in Airplane Mode.</string>
     <string name="onboard_step2_title">Window-Seat GNSS &amp; Cabin Sensors</string>
     <string name="onboard_step2_body">GPS/Galileo satellites work passively in Airplane Mode with zero cellular or Wi-Fi! Hold your phone near the window acrylic for best altitude &amp; speed lock, while the barometer measures true cabin pressure.</string>

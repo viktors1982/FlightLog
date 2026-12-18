@@ -19,7 +19,7 @@
 
     <!-- Cockpit -->
     <string name="cockpit_ready_title">GATAVS IZLIDOŠANAI</string>
-    <string name="cockpit_ready_subtitle">Darbojas 100% bezsaistē lidmašīnas režīmā · Iebūvētas 5 463 lidostas un planētas globuss</string>
+    <string name="cockpit_ready_subtitle" formatted="false">Darbojas 100% bezsaistē lidmašīnas režīmā · Iebūvētas 5 463 lidostas un planētas globuss</string>
     <string name="alert_ear_pressure_title">Straujāks salona spiediena kāpums</string>
     <string name="alert_ear_pressure_body">Salons strauji pazeminās nolaišanās laikā. Norij siekalas, nožāvājies vai izlīdzini spiedienu ausīs.</string>
 
@@ -174,10 +174,10 @@
     <string name="settings_section_data">Rezerves kopija un universāls imports</string>
     <string name="settings_section_updates">LogHub lietotņu atjauninājumi</string>
     <string name="settings_loghub_desc">FlightLog ir Log Suite daļa (VoltLog, WiCellLog, VektorLog, FlightLog). Izmanto LogHub drošiem un klusiem atjauninājumiem.</string>
-    <string name="about_flightlog_body">100% lokāla aviācijas telemetrijas kabīne, 3D planētas globuss un bezsaistes pasaules karte (Natural Earth 110m un OurAirports dati), FAA CARI/ICRP kosmiskās radiācijas modelis, ICAO/RFI oglekļa pēda, salona barometrija, turbulences G-metrs un personīgā lidojumu pase.</string>
+    <string name="about_flightlog_body" formatted="false">100% lokāla aviācijas telemetrijas kabīne, 3D planētas globuss un bezsaistes pasaules karte (Natural Earth 110m un OurAirports dati), FAA CARI/ICRP kosmiskās radiācijas modelis, ICAO/RFI oglekļa pēda, salona barometrija, turbulences G-metrs un personīgā lidojumu pase.</string>
 
     <!-- Onboarding -->
-    <string name="onboard_step1_title">100% bezsaistes planētas globuss</string>
+    <string name="onboard_step1_title" formatted="false">100% bezsaistes planētas globuss</string>
     <string name="onboard_step1_body">FlightLog iekļauj 177 pasaules valstis, 253 pilsētas un 5 463 lidostas tieši lietotnē, lai lidmašīnas režīmā vienmēr redzētu, kur uz Zemes atrodaties.</string>
     <string name="onboard_step2_title">Loga vietas GNSS un salona sensori</string>
     <string name="onboard_step2_body">GPS/Galileo uztvērējs darbojas pasīvi arī lidmašīnas režīmā bez interneta! Turi telefonu pie loga labākam signālam, kamēr barometrs mēra reālo salona spiedienu.</string>
