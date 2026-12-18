@@ -55,6 +55,19 @@ class AviationGeoMathAndProjectionTest {
     }
 
     @Test
+    fun antipodalSlerpNeverProducesNaNAndAbeamOffTrackReportsTrueRemainingDistance() {
+        // Exact antipodal endpoints must never divide by zero / produce NaN
+        val midAnti = AviationGeoMath.interpolateGreatCircle(40.0, -3.5, -40.0, 176.5, 0.5)
+        assertTrue(midAnti.lat.isFinite() && midAnti.lon.isFinite())
+        assertTrue(midAnti.lat in -90.0..90.0 && midAnti.lon in -180.0..180.0)
+
+        // Aircraft 100 km abeam LHR destination (off-track, alongTrack ~ totalM) must still report ~100 km remaining, NOT 0 km!
+        val abeamPt = AviationGeoMath.destinationPoint(51.4707, -0.4599, 0.0, 100_000.0)
+        val proj = AviationGeoMath.projectOntoRoute(56.9208, 23.9707, 51.4707, -0.4599, abeamPt.lat, abeamPt.lon)
+        assertEquals(100_000.0, proj.remainingM, 2_500.0)
+    }
+
+    @Test
     fun orthographic3DGlobeVisibilityAndAntipodeCulling() {
         val front = AviationGeoMath.projectOrthographic(56.9, 24.0, 56.9, 24.0, 200f, 300f, 300f)
         assertTrue(front.visible)

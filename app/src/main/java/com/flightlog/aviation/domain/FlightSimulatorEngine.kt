@@ -66,7 +66,10 @@ object FlightSimulatorEngine {
 
         val originAltM = origin.elevationFt / AviationGeoMath.FEET_PER_METER
         val destAltM = destination.elevationFt / AviationGeoMath.FEET_PER_METER
-        val cruiseAltM = cruiseAltitudeFt.coerceAtMost(aircraft.ceilingFt) / AviationGeoMath.FEET_PER_METER
+        val ceilingAltM = aircraft.ceilingFt / AviationGeoMath.FEET_PER_METER
+        val baseCruiseAltM = cruiseAltitudeFt.coerceAtMost(aircraft.ceilingFt) / AviationGeoMath.FEET_PER_METER
+        val stepDeltaM = (600.0).coerceAtMost((ceilingAltM - baseCruiseAltM).coerceAtLeast(0.0))
+        val steppedCruiseAltM = baseCruiseAltM + stepDeltaM
         val cruiseSpeedMps = (aircraft.cruiseSpeedKts / AviationGeoMath.KTS_PER_MPS).toFloat()
 
         // Flight phases along normalized progress f in [0, 1]:
@@ -98,27 +101,30 @@ object FlightSimulatorEngine {
             f < 0.16 -> {
                 val u = (f - 0.04) / 0.12
                 val smooth = sin(u * PI / 2.0)
-                altM = originAltM + 250.0 + smooth * (cruiseAltM - originAltM - 250.0)
+                altM = originAltM + 250.0 + smooth * (baseCruiseAltM - originAltM - 250.0).coerceAtLeast(0.0)
                 speedMps = (87.0 + smooth * (cruiseSpeedMps - 87.0)).toFloat()
                 vsiMps = ((1.0 - u * 0.6) * 11.5).toFloat()
                 pitchDeg = (9.0 - u * 6.5).toFloat()
                 verticalG = 1.0f + (0.04 * sin(f * 310.0)).toFloat()
             }
             f < 0.82 -> {
-                val stepClimb = if (f > 0.55) 600.0 else 0.0
-                altM = cruiseAltM + stepClimb
-                // Subtle jet stream speed variation
+                // Smooth step climb between f=0.52 and f=0.58 clamped cleanly to aircraft ceiling
+                val stepFrac = ((f - 0.52) / 0.06).coerceIn(0.0, 1.0)
+                val smoothStep = sin(stepFrac * PI / 2.0)
+                altM = baseCruiseAltM + smoothStep * stepDeltaM
                 val jetStreamDelta = (18.0 * sin(f * 2.0 * PI)).toFloat()
                 speedMps = (cruiseSpeedMps + jetStreamDelta).coerceAtLeast(150f)
-                vsiMps = 0f
-                pitchDeg = 2.0f
+                vsiMps = if (stepFrac > 0.0 && stepFrac < 1.0 && stepDeltaM > 10.0) 4.0f else 0f
+                pitchDeg = if (stepFrac > 0.0 && stepFrac < 1.0 && stepDeltaM > 10.0) 3.5f else 2.0f
                 // Light-to-moderate turbulence pocket around f ~ 0.48
                 val turbAmp = if (f in 0.45..0.52) 0.19 else 0.03
                 verticalG = (1.0 + turbAmp * sin(f * 950.0) + turbAmp * 0.4 * sin(f * 2130.0)).toFloat()
             }
             f < 0.95 -> {
                 val u = (f - 0.82) / 0.13
-                altM = cruiseAltM - u * (cruiseAltM - destAltM - 900.0)
+                val startDescAlt = steppedCruiseAltM
+                val targetAppAlt = destAltM + 900.0
+                altM = startDescAlt - u * (startDescAlt - targetAppAlt).coerceAtLeast(0.0)
                 speedMps = (cruiseSpeedMps - u * (cruiseSpeedMps - 95.0)).toFloat()
                 vsiMps = -9.0f
                 pitchDeg = -2.5f
@@ -142,13 +148,15 @@ object FlightSimulatorEngine {
             }
         }
 
-        // Realistic pressurized cabin altitude schedule: reaches aircraft.typicalCabinAltFt during cruise
-        val cabinCeilingM = aircraft.typicalCabinAltFt / AviationGeoMath.FEET_PER_METER
+        // Realistic pressurized cabin altitude schedule: smoothly transitions from origin field elevation
+        // up to typicalCabinAltFt at cruise, and back down to DESTINATION field elevation on arrival
+        val cabinCeilingM = maxOf(aircraft.typicalCabinAltFt / AviationGeoMath.FEET_PER_METER, originAltM, destAltM)
+        val fieldRefAltM = if (f < 0.5) originAltM else destAltM
         val cabinAltM = when {
-            altM <= originAltM + 200.0 -> originAltM
+            altM <= fieldRefAltM + 150.0 -> fieldRefAltM
             else -> {
-                val ratio = ((altM - originAltM) / (cruiseAltM - originAltM).coerceAtLeast(1000.0)).coerceIn(0.0, 1.0)
-                originAltM + ratio * (cabinCeilingM - originAltM).coerceAtLeast(0.0)
+                val ratio = ((altM - fieldRefAltM) / (steppedCruiseAltM - fieldRefAltM).coerceAtLeast(1000.0)).coerceIn(0.0, 1.0)
+                fieldRefAltM + ratio * (cabinCeilingM - fieldRefAltM).coerceAtLeast(0.0)
             }
         }
         val cabinPressureHpa = CabinBarometerEngine.altitudeMToPressureHpa(cabinAltM)

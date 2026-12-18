@@ -12,6 +12,8 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.floor
@@ -29,6 +31,15 @@ class MapTileCacheManager(context: Context) {
     private val cacheRoot = File(context.cacheDir, "flight_map_tiles").apply { mkdirs() }
     private val memoryCache = object : LruCache<String, Bitmap>(16 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
+    }
+    private val inFlightKeys: MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap())
+    private val failedUntilMs = ConcurrentHashMap<String, Long>()
+
+    fun isFetchSuppressed(source: MapTileSource, z: Int, x: Int, y: Int): Boolean {
+        val key = "${source.name}_${z}_${x}_${y}"
+        if (inFlightKeys.contains(key)) return true
+        val until = failedUntilMs[key] ?: return false
+        return System.currentTimeMillis() < until
     }
 
     fun getCachedBitmap(source: MapTileSource, z: Int, x: Int, y: Int): Bitmap? {
@@ -55,29 +66,48 @@ class MapTileCacheManager(context: Context) {
         getCachedBitmap(source, z, x, y)?.let { return it }
         if (!allowNetwork) return null
         val template = source.tileUrlTemplate ?: return null
+        val key = "${source.name}_${z}_${x}_${y}"
+        val now = System.currentTimeMillis()
+        if ((failedUntilMs[key] ?: 0L) > now) return null
+        if (!inFlightKeys.add(key)) return null
         return withContext(Dispatchers.IO) {
-            runCatching {
-                val urlStr = template
-                    .replace("{z}", z.toString())
-                    .replace("{x}", x.toString())
-                    .replace("{y}", y.toString())
-                val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 6_000
-                    readTimeout = 8_000
-                    setRequestProperty("User-Agent", "FlightLog-Android/1.0 (+https://github.com/viktors1982/FlightLog)")
-                }
-                if (conn.responseCode == 200) {
-                    val bytes = conn.inputStream.use { it.readBytes() }
-                    val file = tileFile(source, z, x, y)
-                    file.parentFile?.mkdirs()
-                    file.writeBytes(bytes)
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.also { bmp ->
-                        memoryCache.put("${source.name}_${z}_${x}_${y}", bmp)
+            try {
+                val bmp = runCatching {
+                    val urlStr = template
+                        .replace("{z}", z.toString())
+                        .replace("{x}", x.toString())
+                        .replace("{y}", y.toString())
+                    val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 6_000
+                        readTimeout = 8_000
+                        setRequestProperty("User-Agent", "FlightLog-Android/1.1 (+https://github.com/viktors1982/FlightLog)")
                     }
+                    try {
+                        if (conn.responseCode == 200) {
+                            val bytes = conn.inputStream.use { it.readBytes() }
+                            val file = tileFile(source, z, x, y)
+                            file.parentFile?.mkdirs()
+                            file.writeBytes(bytes)
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.also { decoded ->
+                                memoryCache.put(key, decoded)
+                            }
+                        } else {
+                            null
+                        }
+                    } finally {
+                        conn.disconnect()
+                    }
+                }.getOrNull()
+                if (bmp == null) {
+                    // Back off failed/offline tile fetches for 45s to avoid network/battery storms
+                    failedUntilMs[key] = System.currentTimeMillis() + 45_000L
                 } else {
-                    null
+                    failedUntilMs.remove(key)
                 }
-            }.getOrNull()
+                bmp
+            } finally {
+                inFlightKeys.remove(key)
+            }
         }
     }
 
@@ -121,6 +151,7 @@ class MapTileCacheManager(context: Context) {
 
     fun clearCache() {
         memoryCache.evictAll()
+        failedUntilMs.clear()
         cacheRoot.deleteRecursively()
         cacheRoot.mkdirs()
     }

@@ -126,7 +126,6 @@ class FlightSettingsRepository(context: Context) {
     suspend fun setAllowOnlineTiles(allow: Boolean) {
         store.edit {
             it[Keys.ALLOW_ONLINE_TILES] = allow
-            if (!allow) it[Keys.TILE_SOURCE] = MapTileSource.OFFLINE_VECTOR.name
         }
     }
 

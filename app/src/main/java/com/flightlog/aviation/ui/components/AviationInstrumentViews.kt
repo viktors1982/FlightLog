@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalDensity
 import com.flightlog.aviation.data.local.FlightPointEntity
 import com.flightlog.aviation.data.model.FlightUnitSystem
 import com.flightlog.aviation.data.model.SatelliteInfo
@@ -45,17 +46,18 @@ fun PrimaryFlightDisplayCanvas(
     headingDeg: Float,
     units: FlightUnitSystem
 ) {
-    val monoBold = remember {
+    val density = LocalDensity.current.density
+    val monoBold = remember(density) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.WHITE
-            textSize = 30f
+            textSize = 13.5f * density
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
         }
     }
-    val monoSmall = remember {
+    val monoSmall = remember(density) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.parseColor("#7DD3FC")
-            textSize = 22f
+            textSize = 9.5f * density
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
         }
     }
@@ -203,8 +205,10 @@ fun PrimaryFlightDisplayCanvas(
             size = Size(ahRight - ahLeft, h - hdgTop - 8f),
             cornerRadius = CornerRadius(10f, 10f)
         )
-        val hdgText = String.format(Locale.US, "TRK %03d°", headingDeg.roundToInt() % 360)
-        drawContext.canvas.nativeCanvas.drawText(hdgText, cx - 64f, h - 18f, monoSmall)
+        val normHdg = ((headingDeg.roundToInt() % 360) + 360) % 360
+        val hdgText = String.format(Locale.US, "TRK %03d°", normHdg)
+        val textW = monoSmall.measureText(hdgText)
+        drawContext.canvas.nativeCanvas.drawText(hdgText, cx - textW / 2f, h - 14f, monoSmall)
     }
 }
 
@@ -245,10 +249,11 @@ fun GnssSkyplotCanvas(
     modifier: Modifier = Modifier,
     satellites: List<SatelliteInfo>
 ) {
-    val textPaint = remember {
+    val density = LocalDensity.current.density
+    val textPaint = remember(density) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.parseColor("#94A3B8")
-            textSize = 22f
+            textSize = 9.5f * density
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
         }
     }

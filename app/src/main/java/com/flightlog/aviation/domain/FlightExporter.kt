@@ -227,7 +227,7 @@ object FlightExporter {
         appendLine()
         appendLine("- **Route:** ${flight.originIata} (${flight.originName}) → ${flight.destIata} (${flight.destName})")
         if (flight.flightNumber.isNotBlank()) appendLine("- **Flight:** ${flight.flightNumber} ${flight.airline}")
-        appendLine("- **Aircraft:** ${AircraftCatalog.findByCode(flight.aircraftCode).name} (`${flight.aircraftCode}`)")
+        appendLine("- **Aircraft:** ${AircraftCatalog.displayName(flight.aircraftCode)} (`${flight.aircraftCode}`)")
         appendLine("- **Date (UTC):** ${isoUtc(flight.startTimeMs)}")
         appendLine("- **Distance:** ${String.format(Locale.US, "%.1f km (%.0f NM)", maxOf(flight.distanceFlownM, flight.greatCircleDistanceM) / 1000.0, maxOf(flight.distanceFlownM, flight.greatCircleDistanceM) / AviationGeoMath.METERS_PER_NM)}")
         appendLine("- **Max Altitude:** ${String.format(Locale.US, "%.0f ft / %.0f m (FL%03d)", flight.maxAltitudeM * AviationGeoMath.FEET_PER_METER, flight.maxAltitudeM, (flight.maxAltitudeM * AviationGeoMath.FEET_PER_METER / 100.0).toInt())}")

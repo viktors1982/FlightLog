@@ -25,7 +25,9 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Timeline
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -37,6 +39,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -60,6 +63,7 @@ import com.flightlog.aviation.data.local.FlightPointEntity
 import com.flightlog.aviation.data.model.Airport
 import com.flightlog.aviation.data.model.MapProjectionMode
 import com.flightlog.aviation.data.model.MapTileSource
+import com.flightlog.aviation.data.model.TrackRenderSample
 import com.flightlog.aviation.data.prefs.FlightSettings
 import com.flightlog.aviation.data.repository.OfflineWorldData
 import com.flightlog.aviation.domain.AircraftCatalog
@@ -91,6 +95,38 @@ fun FlightDetailScreen(
     var playbackFrac by remember { mutableFloatStateOf(0f) }
     var playbackSpeed by remember { mutableIntStateOf(15) }
     var globeMode by remember { mutableStateOf(MapProjectionMode.PLANET_GLOBE_3D) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+
+    val renderSamples = remember(points) {
+        points.map { TrackRenderSample(it.lat, it.lon, it.altitudeM, it.speedMps, it.verticalG, it.phase) }
+    }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text(stringResource(R.string.confirm_delete_title), fontWeight = FontWeight.Bold) },
+            text = { Text(stringResource(R.string.confirm_delete_body, flight.title)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteConfirm = false
+                        onDelete()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = FlightColors.Coral,
+                        contentColor = androidx.compose.ui.graphics.Color.White
+                    )
+                ) {
+                    Text(stringResource(R.string.btn_delete))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text(stringResource(R.string.btn_cancel))
+                }
+            }
+        )
+    }
 
     LaunchedEffect(isPlaying, playbackSpeed, points.size) {
         while (isPlaying && points.size >= 2) {
@@ -126,7 +162,7 @@ fun FlightDetailScreen(
                     Column {
                         Text(flight.title, fontWeight = FontWeight.Bold, maxLines = 1)
                         Text(
-                            text = "${AircraftCatalog.findByCode(flight.aircraftCode).name} · ${FlightFormatUtils.formatDateShort(flight.startTimeMs)}",
+                            text = "${AircraftCatalog.displayName(flight.aircraftCode)} · ${FlightFormatUtils.formatDateShort(flight.startTimeMs)}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -138,7 +174,7 @@ fun FlightDetailScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = onDelete) {
+                    IconButton(onClick = { showDeleteConfirm = true }) {
                         Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.btn_delete), tint = FlightColors.Coral)
                     }
                 }
@@ -179,6 +215,8 @@ fun FlightDetailScreen(
                             originAirport = originAp,
                             destinationAirport = destAp,
                             flownTrack = points.map { it.lat to it.lon },
+                            trackSamples = renderSamples,
+                            trackColorMode = settings.trackColorMode,
                             showTerminator = true,
                             showGraticule = true,
                             showCities = true,
@@ -291,7 +329,12 @@ fun FlightDetailScreen(
                         DossierLine("Landing Score", "$sc/100 (${TurbulenceAndLandingEngine.landingGradeLabel(sc)}, ${String.format(Locale.US, "%.2fg", flight.peakLandingG)})")
                     }
                     DossierLine("Cosmic Radiation", String.format(Locale.US, "%.1f µSv (%.1f dental X-rays)", flight.cosmicDoseMicroSv, flight.cosmicDoseMicroSv / 5.0))
-                    DossierLine("Carbon Footprint", String.format(Locale.US, "%.0f kg CO₂ (ICAO) · %.0f kg CO₂e (RFI 1.9×)", flight.co2KgIcao, flight.co2eKgRfi))
+                    val carbonText = if (settings.includeRfiInCarbon) {
+                        String.format(Locale.US, "%.0f kg CO₂ (ICAO) · %.0f kg CO₂e (RFI 1.9×)", flight.co2KgIcao, flight.co2eKgRfi)
+                    } else {
+                        String.format(Locale.US, "%.0f kg CO₂ (ICAO direct)", flight.co2KgIcao)
+                    }
+                    DossierLine("Carbon Footprint", carbonText)
                     DossierLine("Timezone / Jet Lag", "${FlightFormatUtils.formatSignedOffsetHours(flight.timezoneDeltaHours)} · ${jl.estimatedRecoveryDays}d recovery")
                     if (flight.notes.isNotBlank()) {
                         Text(flight.notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

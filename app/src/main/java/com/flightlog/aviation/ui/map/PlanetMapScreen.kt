@@ -87,7 +87,7 @@ fun PlanetMapScreen(
             cities = worldData.cities,
             airports = worldData.airports,
             projectionMode = settings.mapProjection,
-            tileSource = if (settings.allowOnlineTiles) settings.mapTileSource else MapTileSource.OFFLINE_VECTOR,
+            tileSource = settings.mapTileSource,
             allowOnlineTiles = settings.allowOnlineTiles,
             tileCacheManager = tileCacheManager,
             aircraftLat = telemetry.lat,
@@ -97,13 +97,16 @@ fun PlanetMapScreen(
             originAirport = telemetry.originAirport,
             destinationAirport = telemetry.destinationAirport,
             flownTrack = telemetry.liveTrackPoints,
+            trackSamples = telemetry.liveTrackSamples,
+            trackColorMode = settings.trackColorMode,
             passportArcs = if (settings.showPassportArcsOnMap) passportArcs else emptyList(),
             showTerminator = settings.showTerminator,
             showGraticule = settings.showGraticule,
             showCities = settings.showCitiesOnMap,
             showAirports = settings.showAirportsOnMap,
             followAircraft = followAircraft,
-            recenterNonce = recenterNonce
+            recenterNonce = recenterNonce,
+            onUserPan = { followAircraft = false }
         )
 
         // Top Floating Aviation HUD Strip
@@ -218,7 +221,9 @@ fun PlanetMapScreen(
                     )
                 }
 
-                if (settings.allowOnlineTiles && settings.mapProjection == MapProjectionMode.WORLD_FLAT_2D) {
+                if ((settings.allowOnlineTiles || settings.mapTileSource != MapTileSource.OFFLINE_VECTOR) &&
+                    settings.mapProjection == MapProjectionMode.WORLD_FLAT_2D
+                ) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         MapTileSource.entries.forEach { src ->
                             FilterChip(
@@ -305,8 +310,8 @@ fun PlanetMapScreen(
                         followAircraft = true
                         recenterNonce++
                     },
-                    containerColor = FlightColors.Sky,
-                    contentColor = Color.Black
+                    containerColor = if (followAircraft) FlightColors.Sky else Color(0xE0132538),
+                    contentColor = if (followAircraft) Color.Black else FlightColors.Sky
                 ) {
                     Icon(Icons.Filled.GpsFixed, contentDescription = stringResource(R.string.btn_recenter))
                 }

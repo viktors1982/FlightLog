@@ -22,6 +22,10 @@
     <string name="cockpit_ready_subtitle" formatted="false">Works 100% offline in Airplane Mode · 5,463 airports &amp; planet globe embedded</string>
     <string name="alert_ear_pressure_title">Rapid Cabin Pressure Increase</string>
     <string name="alert_ear_pressure_body">Cabin is descending quickly. Swallow, yawn, or gently equalize ear pressure now to prevent ear discomfort.</string>
+    <string name="alert_dvt_stretch_title">Cabin Mobility Reminder (90 min)</string>
+    <string name="alert_dvt_stretch_body">Flex your ankles, stretch your calves, or take a short aisle walk and drink water to support healthy circulation.</string>
+    <string name="confirm_delete_title">Delete Flight Record?</string>
+    <string name="confirm_delete_body">Permanently delete \"%1$s\" along with its recorded telemetry track and sightings?</string>
 
     <string name="metric_flown">FLOWN</string>
     <string name="metric_progress">PROGRESS</string>
@@ -147,6 +151,12 @@
     <string name="settings_section_units">Aviation Units &amp; Coordinates</string>
     <string name="settings_unit_system">Unit System</string>
     <string name="settings_coord_format">Coordinate Format</string>
+    <string name="settings_track_color">Flight Track Color Mode</string>
+    <string name="track_color_altitude">Altitude</string>
+    <string name="track_color_speed">Speed</string>
+    <string name="track_color_phase">Phase</string>
+    <string name="track_color_turbulence">Turbulence</string>
+    <string name="track_color_solid">Solid Cyan</string>
     <string name="settings_section_flight_defaults">Flight Defaults</string>
     <string name="settings_home_airport">Home Airport</string>
     <string name="settings_rfi_title">Include Non-CO₂ Contrail RFI (1.9×)</string>

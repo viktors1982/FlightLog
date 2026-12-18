@@ -15,7 +15,8 @@ class FlightLogTileService : TileService() {
     override fun onClick() {
         super.onClick()
         val snap = LiveFlightTelemetryBus.telemetry.value
-        if (snap.isRecording) {
+        val wasRecording = snap.isRecording
+        if (wasRecording) {
             FlightTrackerService.stop(this)
         } else {
             FlightTrackerService.startLive(
@@ -29,7 +30,11 @@ class FlightLogTileService : TileService() {
                 cabinClass = CabinClass.ECONOMY
             )
         }
-        syncTileState()
+        qsTile?.let { tile ->
+            tile.state = if (wasRecording) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE
+            tile.label = if (wasRecording) getString(R.string.app_name) else "FL${snap.flightLevel}"
+            tile.updateTile()
+        }
     }
 
     private fun syncTileState() {

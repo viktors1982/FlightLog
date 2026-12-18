@@ -19,7 +19,8 @@ import kotlin.math.tan
 data class SubsolarPoint(
     val latDeg: Double,
     val lonDeg: Double,
-    val declinationDeg: Double
+    val declinationDeg: Double,
+    val eqTimeMin: Double = 0.0
 )
 
 /**
@@ -58,7 +59,12 @@ object SolarTerminatorEngine {
         // Subsolar longitude: solar noon occurs at 12:00 UTC on 0 deg lon
         val subsolarLon = AviationGeoMath.normalizeLongitude((12.0 - utcHours) * 15.0 - eqTimeMin / 4.0)
 
-        return SubsolarPoint(latDeg = declDeg, lonDeg = subsolarLon, declinationDeg = declDeg)
+        return SubsolarPoint(
+            latDeg = declDeg,
+            lonDeg = subsolarLon,
+            declinationDeg = declDeg,
+            eqTimeMin = eqTimeMin
+        )
     }
 
     /**
@@ -148,7 +154,7 @@ object SolarTerminatorEngine {
             sunsetLabel = "Midnight Sun"
         } else {
             val ha0Deg = AviationGeoMath.toDeg(acos(cosHa0))
-            val solarNoonUtcHours = ((12.0 - lonDeg / 15.0) % 24.0 + 24.0) % 24.0
+            val solarNoonUtcHours = ((12.0 - lonDeg / 15.0 - sub.eqTimeMin / 60.0) % 24.0 + 24.0) % 24.0
             val riseUtc = ((solarNoonUtcHours - ha0Deg / 15.0) % 24.0 + 24.0) % 24.0
             val setUtc = ((solarNoonUtcHours + ha0Deg / 15.0) % 24.0 + 24.0) % 24.0
             sunriseLabel = formatUtcHours(riseUtc)

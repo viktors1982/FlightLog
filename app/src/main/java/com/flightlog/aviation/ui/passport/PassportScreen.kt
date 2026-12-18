@@ -32,6 +32,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,6 +66,7 @@ fun PassportScreen(
     stats: FlightPassportStats,
     includeSimulated: Boolean,
     settings: FlightSettings,
+    worldLoaded: Boolean = true,
     searchAirports: (String) -> List<Airport>,
     findAirport: (String?) -> Airport?,
     onToggleIncludeSim: (Boolean) -> Unit,
@@ -75,6 +77,13 @@ fun PassportScreen(
     var jlOrigin by remember { mutableStateOf(findAirport(settings.homeAirportIata)) }
     var jlDest by remember { mutableStateOf(findAirport("JFK")) }
     var jlPicker by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(worldLoaded, settings.homeAirportIata) {
+        if (worldLoaded) {
+            if (jlOrigin == null) jlOrigin = findAirport(settings.homeAirportIata)
+            if (jlDest == null) jlDest = findAirport("JFK")
+        }
+    }
 
     if (jlPicker != null) {
         AirportSearchDialog(
@@ -180,12 +189,16 @@ fun PassportScreen(
                     }
                 }
                 Text(
-                    text = String.format(
-                        Locale.US,
-                        "Carbon: %.2f t CO₂ (ICAO direct) · %.2f t CO₂e (RFI 1.9× contrail impact)",
-                        stats.totalCo2TonnesIcao,
-                        stats.totalCo2eTonnesRfi
-                    ),
+                    text = if (settings.includeRfiInCarbon) {
+                        String.format(
+                            Locale.US,
+                            "Carbon: %.2f t CO₂ (ICAO direct) · %.2f t CO₂e (RFI 1.9× contrail impact)",
+                            stats.totalCo2TonnesIcao,
+                            stats.totalCo2eTonnesRfi
+                        )
+                    } else {
+                        String.format(Locale.US, "Carbon: %.2f t CO₂ (ICAO direct)", stats.totalCo2TonnesIcao)
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -278,6 +291,8 @@ fun PassportScreen(
                 Text("Seek Light: ${plan.lightSeekWindow}", style = MaterialTheme.typography.bodySmall)
                 Text("Avoid Light: ${plan.lightAvoidWindow}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("Melatonin: ${plan.melatoninGuidance}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Caffeine: ${plan.caffeineCutoffAdvice}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Short Trip: ${plan.shortTripAdvice}", style = MaterialTheme.typography.labelSmall, color = FlightColors.Sky)
             }
         }
 
@@ -382,7 +397,7 @@ private fun FlightLogbookRow(
                     if (flight.isActive) StatusBadge("LIVE", FlightColors.Emerald)
                 }
                 Text(
-                    text = "${FlightFormatUtils.formatDateShort(flight.startTimeMs)} · ${AircraftCatalog.findByCode(flight.aircraftCode).code}",
+                    text = "${FlightFormatUtils.formatDateShort(flight.startTimeMs)} · ${flight.aircraftCode.ifBlank { AircraftCatalog.findByCode(null).code }}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

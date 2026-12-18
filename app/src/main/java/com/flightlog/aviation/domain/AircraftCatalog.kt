@@ -32,6 +32,16 @@ object AircraftCatalog {
         AircraftProfile("C172", "Cessna 172 Skyhawk", "Cessna", "General Aviation", 122, 0.19, 14_000, 10_000, 0.15, 4, 9.0)
     )
 
+    fun findByCodeOrNull(code: String?): AircraftProfile? =
+        if (code.isNullOrBlank()) null else all.firstOrNull { it.code.equals(code.trim(), ignoreCase = true) }
+
     fun findByCode(code: String?): AircraftProfile =
-        all.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: all.first()
+        findByCodeOrNull(code) ?: all.first()
+
+    /** Returns full aircraft name when in catalog, or preserves unknown ICAO code verbatim */
+    fun displayName(code: String?): String {
+        val trimmed = code?.trim().orEmpty()
+        if (trimmed.isEmpty()) return all.first().name
+        return findByCodeOrNull(trimmed)?.name ?: trimmed.uppercase()
+    }
 }

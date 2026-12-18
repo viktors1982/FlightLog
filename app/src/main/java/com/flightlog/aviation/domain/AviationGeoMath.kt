@@ -133,6 +133,17 @@ object AviationGeoMath {
             return GeoPoint(lat1 + (lat2 - lat1) * f, normalizeLongitude(lon1 + (lon2 - lon1) * f))
         }
         val sinOmega = sin(omega)
+        if (abs(sinOmega) < 1e-7) {
+            // Near-antipodal endpoints: rotate smoothly along a great circle passing over the nearer pole
+            val midLat = (lat1 + lat2) / 2.0
+            val polarLat = if (midLat >= 0.0) 89.5 else -89.5
+            val polarLon = normalizeLongitude(lon1)
+            return if (f <= 0.5) {
+                interpolateGreatCircle(lat1, lon1, polarLat, polarLon, f * 2.0)
+            } else {
+                interpolateGreatCircle(polarLat, polarLon, lat2, lon2, (f - 0.5) * 2.0)
+            }
+        }
         val a = sin((1.0 - f) * omega) / sinOmega
         val b = sin(f * omega) / sinOmega
 
@@ -194,8 +205,8 @@ object AviationGeoMath {
         }
         val clampedAlong = alongM.coerceIn(0.0, totalM)
         val remainingDirect = distanceMeters(curLat, curLon, destLat, destLon)
-        // Use remaining along-track when close to path, blended with direct distance when far off-track
-        val remainingM = if (abs(xteM) > 150_000.0) remainingDirect else (totalM - clampedAlong).coerceAtLeast(0.0)
+        // True FMS Distance-To-Go (DTG): smooth everywhere and never falsely reports 0 km when abeam off-track
+        val remainingM = remainingDirect.coerceAtLeast(0.0)
         val progress = (clampedAlong / totalM).toFloat().coerceIn(0f, 1f)
 
         return RouteProjection(

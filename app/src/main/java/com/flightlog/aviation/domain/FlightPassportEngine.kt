@@ -163,7 +163,7 @@ object FlightPassportEngine {
             topAircraft = aircraftCounts.entries
                 .sortedByDescending { it.value }
                 .take(6)
-                .map { PassportCountItem(it.key, it.value, AircraftCatalog.findByCode(it.key).name) },
+                .map { PassportCountItem(it.key, it.value, AircraftCatalog.displayName(it.key)) },
             flightsByYear = yearCounts.entries.sortedBy { it.key }.map { it.key to it.value },
             longestFlight = longest,
             shortestFlight = shortest,

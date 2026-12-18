@@ -77,6 +77,40 @@ class FlightPhaseProgressAndTurbulenceTest {
         val hard = TurbulenceAndLandingEngine.computeLandingScore(1.85f, 550.0)
         assertTrue("Expected Hard < 45, got $hard", hard < 45)
         assertEquals("Hard", TurbulenceAndLandingEngine.landingGradeLabel(hard))
+
+        // Regression: high-altitude approach turbulence (3,000 ft AGL) must NOT trigger a premature landing score
+        val eng = TurbulenceAndLandingEngine()
+        val highApproachBump = eng.processAccelSample(0f, 0f, 13.5f, FlightPhase.APPROACH, -800.0, 10_000L, aglFt = 3_000.0)
+        assertEquals(null, highApproachBump.landingScore)
+
+        // Regression: peak G 150ms after initial wheel contact near runway MUST update peakLandingG (no 2000ms lockout)
+        val touchInit = eng.processAccelSample(0f, 0f, 11.2f, FlightPhase.APPROACH, -180.0, 20_000L, aglFt = 50.0)
+        assertNotNull(touchInit.landingScore)
+        val touchPeak = eng.processAccelSample(0f, 0f, 14.3f, FlightPhase.LANDED, -220.0, 20_150L, aglFt = 10.0)
+        assertTrue("Expected true touchdown peak > 1.35g, got ${touchPeak.peakLandingG}", touchPeak.peakLandingG > 1.35f)
+        val capturedScore = touchPeak.landingScore!!
+
+        // Subsequent taxi pothole 15s later must NOT overwrite the finalized touchdown score
+        val taxiBump = eng.processAccelSample(0f, 0f, 17.0f, FlightPhase.LANDED, 0.0, 35_000L, aglFt = 0.0)
+        assertEquals(capturedScore, taxiBump.landingScore)
+    }
+
+    @Test
+    fun flightProgressPreservesLargerAccumulatedTrackDistanceOnDetours() {
+        val rix = Airport("RIX", "EVRA", "Riga", "Riga", "LV", "EU", 56.9208, 23.9707, 36, 1)
+        val lhr = Airport("LHR", "EGLL", "Heathrow", "London", "GB", "EU", 51.4707, -0.4599, 83, 1)
+        val mid = AviationGeoMath.interpolateGreatCircle(rix.lat, rix.lon, lhr.lat, lhr.lon, 0.5)
+        val snap = FlightProgressEngine.computeProgress(
+            origin = rix,
+            destination = lhr,
+            currentLat = mid.lat,
+            currentLon = mid.lon,
+            altitudeFt = 37_000.0,
+            groundSpeedMps = 230f,
+            nowEpochMs = 1_700_000_000_000L,
+            accumulatedTrackM = 950_000.0
+        )
+        assertEquals(950_000.0, snap.distanceFlownM, 1.0)
     }
 
     @Test

@@ -102,7 +102,7 @@ object FlightProgressEngine {
         }
 
         return FlightProgressSnapshot(
-            distanceFlownM = maxOf(proj.alongTrackM, accumulatedTrackM * 0.0 + proj.alongTrackM),
+            distanceFlownM = maxOf(proj.alongTrackM, accumulatedTrackM),
             distanceRemainingM = proj.remainingM,
             totalRouteDistanceM = proj.totalDistanceM,
             progressFraction = proj.progressFraction,

@@ -122,6 +122,36 @@ fun CockpitScreen(
             }
         }
 
+        // 1b. DVT Leg-Stretch Health Reminder Banner (when cabinHealthRemindersEnabled)
+        if (telemetry.isRecording && settings.cabinHealthRemindersEnabled && telemetry.dvtStretchDue) {
+            item(key = "dvt_alert") {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = FlightColors.Emerald.copy(alpha = 0.14f)),
+                    border = BorderStroke(1.dp, FlightColors.Emerald)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(Icons.Filled.Science, contentDescription = null, tint = FlightColors.Emerald)
+                        Column {
+                            Text(
+                                text = stringResource(R.string.alert_dvt_stretch_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = FlightColors.Emerald
+                            )
+                            Text(
+                                text = stringResource(R.string.alert_dvt_stretch_body),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // 2. Hero Flight Control & Progress Card (Altitude, Flown, Remaining, ETA, TOD)
         item(key = "hero_progress") {
             Card(
@@ -204,7 +234,7 @@ fun CockpitScreen(
                                 MetricSmall(
                                     label = stringResource(R.string.metric_progress),
                                     value = "${(telemetry.progressFraction * 100).roundToInt()}%",
-                                    accent = Color.White,
+                                    accent = MaterialTheme.colorScheme.onSurface,
                                     alignEnd = false
                                 )
                                 MetricSmall(
@@ -236,6 +266,18 @@ fun CockpitScreen(
                                     value = String.format(Locale.US, "%+.1f km", telemetry.crossTrackErrorKm),
                                     accent = MaterialTheme.colorScheme.onSurfaceVariant,
                                     alignEnd = true
+                                )
+                            }
+                            if (telemetry.midpointDistanceKm != null || telemetry.requiredDescentFpm != null) {
+                                val midPart = telemetry.midpointDistanceKm?.let {
+                                    "Midpoint in ${FlightFormatUtils.formatDistance(it * 1000.0, units)}"
+                                }
+                                val descPart = telemetry.requiredDescentFpm?.let { "Req V/S -$it fpm" }
+                                Text(
+                                    text = listOfNotNull(midPart, descPart).joinToString(" · "),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -352,14 +394,16 @@ fun CockpitScreen(
                         value = FlightFormatUtils.formatVerticalSpeed(telemetry.verticalSpeedMps, units)
                     )
                     Spacer(Modifier.width(8.dp))
+                    val normTrue = ((telemetry.trueTrackDeg.roundToInt() % 360) + 360) % 360
+                    val normMag = ((telemetry.magneticHeadingDeg.roundToInt() % 360) + 360) % 360
                     MetricTile(
                         modifier = Modifier.weight(1f),
                         label = stringResource(R.string.metric_hdg_mag),
                         value = String.format(
                             Locale.US,
                             "%03d°T / %03d°M (%+.0f°)",
-                            telemetry.trueTrackDeg.roundToInt() % 360,
-                            telemetry.magneticHeadingDeg.roundToInt() % 360,
+                            normTrue,
+                            normMag,
                             telemetry.magneticDeclinationDeg
                         )
                     )
@@ -395,7 +439,7 @@ fun CockpitScreen(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     MetricSmall(
                         label = telemetry.originAirport?.iata ?: "ORIGIN",
-                        value = FlightFormatUtils.formatOffsetClock(nowMs, telemetry.originAirport?.approxUtcOffsetHours ?: 2.0),
+                        value = FlightFormatUtils.formatOffsetClock(nowMs, telemetry.originAirport?.utcOffsetHoursAt(nowMs) ?: 2.0),
                         accent = FlightColors.Emerald
                     )
                     MetricSmall(
@@ -405,13 +449,13 @@ fun CockpitScreen(
                     )
                     MetricSmall(
                         label = telemetry.destinationAirport?.iata ?: "DEST",
-                        value = FlightFormatUtils.formatOffsetClock(nowMs, telemetry.destinationAirport?.approxUtcOffsetHours ?: 0.0),
+                        value = FlightFormatUtils.formatOffsetClock(nowMs, telemetry.destinationAirport?.utcOffsetHoursAt(nowMs) ?: 0.0),
                         accent = FlightColors.Amber,
                         alignEnd = true
                     )
                 }
                 telemetry.etaEpochMs?.let { eta ->
-                    val destOff = telemetry.destinationAirport?.approxUtcOffsetHours ?: 0.0
+                    val destOff = telemetry.destinationAirport?.utcOffsetHoursAt(eta) ?: 0.0
                     Text(
                         text = "ETA: ${FlightFormatUtils.formatOffsetClock(eta, destOff)} · ${FlightFormatUtils.formatUtcClock(eta)} · ${telemetry.semicircularRuleLabel}",
                         style = MaterialTheme.typography.bodySmall,
@@ -550,26 +594,43 @@ fun CockpitScreen(
                         value = String.format(Locale.US, "%.1f µSv (%.1f X-ray)", radSummary.totalDoseMicroSv, radSummary.dentalXrayEquivalent)
                     )
                 }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MetricTile(
-                        modifier = Modifier.weight(1f),
-                        label = stringResource(R.string.metric_cabin_spo2),
-                        value = String.format(Locale.US, "%.1f%% SpO₂ · %d ml H₂O", telemetry.estimatedSpo2Pct, telemetry.recommendedWaterMl)
-                    )
-                    MetricTile(
-                        modifier = Modifier.weight(1f),
-                        label = stringResource(R.string.metric_dvt_stretch),
-                        value = "${telemetry.nextStretchMinutes} min"
+                if (settings.cabinHealthRemindersEnabled) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MetricTile(
+                            modifier = Modifier.weight(1f),
+                            label = stringResource(R.string.metric_cabin_spo2),
+                            value = String.format(Locale.US, "%.1f%% SpO₂ · %d ml H₂O", telemetry.estimatedSpo2Pct, telemetry.recommendedWaterMl)
+                        )
+                        MetricTile(
+                            modifier = Modifier.weight(1f),
+                            label = stringResource(R.string.metric_dvt_stretch),
+                            value = if (telemetry.dvtStretchDue) "STRETCH NOW" else "${telemetry.nextStretchMinutes} min"
+                        )
+                    }
+                    Text(
+                        text = "Cabin Physiology: ${telemetry.hypoxiaLevel} · ≈ ${String.format(Locale.US, "%.0f", radSummary.bananaEquivalentCount)} bananas",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Text(
-                    text = String.format(
+                val carbonLine = if (settings.includeRfiInCarbon) {
+                    String.format(
                         Locale.US,
                         "Carbon: %.0f kg CO₂ (ICAO) · %.0f kg CO₂e (RFI 1.9×) · MagLat %.0f°",
                         telemetry.co2KgIcao,
                         telemetry.co2eKgRfi,
                         radSummary.geomagneticLatDeg
-                    ),
+                    )
+                } else {
+                    String.format(
+                        Locale.US,
+                        "Carbon: %.0f kg CO₂ (ICAO direct) · MagLat %.0f°",
+                        telemetry.co2KgIcao,
+                        radSummary.geomagneticLatDeg
+                    )
+                }
+                Text(
+                    text = carbonLine,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontFamily = FontFamily.Monospace
@@ -602,7 +663,10 @@ fun CockpitScreen(
                                 color = FlightColors.Amber
                             )
                             Text(
-                                text = "Sunrise ${sun.sunriseUtcLabel} · Sunset ${sun.sunsetUtcLabel} · Horizon dip ${String.format(Locale.US, "%.1f°", sun.horizonDipDeg)}",
+                                text = buildString {
+                                    append("Sunrise ${sun.sunriseUtcLabel} · Sunset ${sun.sunsetUtcLabel} · Dip ${String.format(Locale.US, "%.1f°", sun.horizonDipDeg)}")
+                                    sun.goldenHourMinutesRemaining?.let { append(" · Sunset in ${it}m") }
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 fontFamily = FontFamily.Monospace,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant

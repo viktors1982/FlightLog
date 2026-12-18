@@ -54,6 +54,7 @@ import com.flightlog.aviation.data.model.AppThemeMode
 import com.flightlog.aviation.data.model.CabinClass
 import com.flightlog.aviation.data.model.CoordFormat
 import com.flightlog.aviation.data.model.FlightUnitSystem
+import com.flightlog.aviation.data.model.TrackColorMode
 import com.flightlog.aviation.data.prefs.FlightSettings
 import com.flightlog.aviation.ui.cockpit.SectionCard
 import com.flightlog.aviation.ui.planner.AirportSearchDialog
@@ -74,6 +75,7 @@ fun SettingsScreen(
     onSetTheme: (AppThemeMode) -> Unit,
     onSetUnits: (FlightUnitSystem) -> Unit,
     onSetCoordFormat: (CoordFormat) -> Unit,
+    onSetTrackColorMode: (TrackColorMode) -> Unit = {},
     onSetHomeAirport: (String) -> Unit,
     onSetDefaultCabin: (CabinClass) -> Unit,
     onToggleRfi: (Boolean) -> Unit,
@@ -152,6 +154,23 @@ fun SettingsScreen(
                             selected = settings.coordFormat == fmt,
                             onClick = { onSetCoordFormat(fmt) },
                             label = { Text(lbl, fontFamily = FontFamily.Monospace) }
+                        )
+                    }
+                }
+
+                Text(stringResource(R.string.settings_track_color), style = MaterialTheme.typography.labelMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for ((mode, lbl) in listOf(
+                        TrackColorMode.ALTITUDE to stringResource(R.string.track_color_altitude),
+                        TrackColorMode.SPEED to stringResource(R.string.track_color_speed),
+                        TrackColorMode.PHASE to stringResource(R.string.track_color_phase),
+                        TrackColorMode.TURBULENCE to stringResource(R.string.track_color_turbulence),
+                        TrackColorMode.SOLID to stringResource(R.string.track_color_solid)
+                    )) {
+                        FilterChip(
+                            selected = settings.trackColorMode == mode,
+                            onClick = { onSetTrackColorMode(mode) },
+                            label = { Text(lbl) }
                         )
                     }
                 }

@@ -40,6 +40,8 @@ import com.flightlog.aviation.data.model.GnssConstellation
 import com.flightlog.aviation.data.model.LiveFlightTelemetry
 import com.flightlog.aviation.data.model.PositionSource
 import com.flightlog.aviation.data.model.SatelliteInfo
+import com.flightlog.aviation.data.model.TrackRenderSample
+import com.flightlog.aviation.data.model.TurbulenceLevel
 import com.flightlog.aviation.domain.AircraftCatalog
 import com.flightlog.aviation.domain.AviationAtmosphereEngine
 import com.flightlog.aviation.domain.AviationCarbonEngine
@@ -105,9 +107,20 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
     private var latestCabinAltM: Double? = null
     private var latestPitchDeg = 0f
     private var latestRollDeg = 0f
+    private var isStopping = false
+    private var speedSumMps = 0.0
+    private var speedSampleCount = 0
+    private var simElapsedMs = 0L
+    private var simTakeoffSampled = false
+    private var simTouchdownSampled = false
+    private var lastAccelPublishMs = 0L
+    private var lastPublishedTurbLevel = TurbulenceLevel.SMOOTH
+    private var lastLandingScore: Int? = null
 
     private val liveTrackCoords = ArrayList<Pair<Double, Double>>(512)
+    private val liveTrackSamples = ArrayList<TrackRenderSample>(512)
     private var tickJob: Job? = null
+    private var persistJob: Job? = null
 
     private val gnssCallback = object : GnssStatus.Callback() {
         override fun onSatelliteStatusChanged(status: GnssStatus) {
@@ -166,11 +179,13 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
-        val action = intent?.action ?: ACTION_START_LIVE
+        // On START_STICKY process-death restart (intent == null), always recover the active flight
+        val action = intent?.action ?: ACTION_RESUME_RECOVERY
 
         when (action) {
             ACTION_START_LIVE, ACTION_START_SIM -> {
-                promoteForeground(getString(R.string.notif_flight_starting))
+                val simulate = action == ACTION_START_SIM
+                promoteForeground(getString(R.string.notif_flight_starting), useLocationType = !simulate)
                 val originIata = intent?.getStringExtra(EXTRA_ORIGIN_IATA)
                 val destIata = intent?.getStringExtra(EXTRA_DEST_IATA)
                 val flightNumber = intent?.getStringExtra(EXTRA_FLIGHT_NUMBER).orEmpty()
@@ -179,7 +194,6 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
                 val seat = intent?.getStringExtra(EXTRA_SEAT).orEmpty()
                 val cabinClassName = intent?.getStringExtra(EXTRA_CABIN_CLASS) ?: CabinClass.ECONOMY.name
                 val simSpeed = intent?.getIntExtra(EXTRA_SIM_SPEED, 15) ?: 15
-                val simulate = action == ACTION_START_SIM
 
                 lifecycleScope.launch {
                     startFlightSession(
@@ -197,7 +211,7 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
             }
 
             ACTION_RESUME_RECOVERY -> {
-                promoteForeground(getString(R.string.notif_flight_resuming))
+                promoteForeground(getString(R.string.notif_flight_resuming), useLocationType = true)
                 lifecycleScope.launch {
                     resumeActiveFlightFromDb()
                 }
@@ -224,21 +238,19 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
         return START_STICKY
     }
 
-    private fun promoteForeground(contentText: String) {
+    private fun promoteForeground(contentText: String, useLocationType: Boolean = true) {
         val notif = buildNotification(contentText)
         val hasFine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         val hasCoarse = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val fgType = if (hasFine || hasCoarse) {
+            // Android 14-16 strictly requires granted location permission for FOREGROUND_SERVICE_TYPE_LOCATION;
+            // fall back cleanly to DATA_SYNC for Demo Simulation or barometer/accelerometer-only mode.
+            val fgType = if (useLocationType && (hasFine || hasCoarse)) {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
             } else {
-                0
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
             }
-            runCatching {
-                ServiceCompat.startForeground(this, NOTIF_ID, notif, fgType)
-            }.onFailure {
-                startForeground(NOTIF_ID, notif)
-            }
+            ServiceCompat.startForeground(this, NOTIF_ID, notif, fgType)
         } else {
             startForeground(NOTIF_ID, notif)
         }
@@ -267,11 +279,17 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
 
         isSimulated = simulate
         isPaused = false
+        isStopping = false
         simSpeedMultiplier = simSpeed.coerceIn(1, 120)
         simProgress = 0.0
+        simElapsedMs = 0L
+        simTakeoffSampled = false
+        simTouchdownSampled = false
         accumulatedDistanceM = 0.0
         maxAltitudeM = 0.0
         maxSpeedMps = 0f
+        speedSumMps = 0.0
+        speedSampleCount = 0
         maxCabinAltM = 0.0
         minCabinPressureHpa = 0.0
         cumulativeCosmicMicroSv = 0.0
@@ -280,7 +298,13 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
         lastSampledEpochMs = System.currentTimeMillis()
         lastDbPersistMs = 0L
         lastSpatialRefreshMs = 0L
+        lastAccelPublishMs = 0L
+        lastPublishedTurbLevel = TurbulenceLevel.SMOOTH
+        lastLandingScore = null
         liveTrackCoords.clear()
+        liveTrackSamples.clear()
+        persistJob?.cancel()
+        persistJob = null
 
         pointFilter.reset()
         barometerEngine.reset()
@@ -351,18 +375,41 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
         destinationAirport = app.worldRepository.findAirportByIata(existing.destIata)
         isSimulated = existing.isSimulated
         isPaused = false
+        isStopping = false
         accumulatedDistanceM = existing.distanceFlownM
         maxAltitudeM = existing.maxAltitudeM
         maxSpeedMps = existing.maxSpeedMps
+        maxCabinAltM = existing.maxCabinAltitudeM
+        minCabinPressureHpa = existing.minCabinPressureHpa
         cumulativeCosmicMicroSv = existing.cosmicDoseMicroSv
+        lastSampledEpochMs = System.currentTimeMillis()
+        lastFixEpochMs = 0L
 
         val existingPts = app.flightRepository.getPointsForFlight(existing.id)
         pointCount = existingPts.size
+        speedSumMps = existingPts.filter { it.speedMps > 5f }.sumOf { it.speedMps.toDouble() }
+        speedSampleCount = existingPts.count { it.speedMps > 5f }
         liveTrackCoords.clear()
-        liveTrackCoords.addAll(existingPts.takeLast(400).map { it.lat to it.lon })
+        liveTrackSamples.clear()
+        val tail = existingPts.takeLast(400)
+        liveTrackCoords.addAll(tail.map { it.lat to it.lon })
+        liveTrackSamples.addAll(
+            tail.map { TrackRenderSample(it.lat, it.lon, it.altitudeM, it.speedMps, it.verticalG, it.phase) }
+        )
         val lastPt = existingPts.lastOrNull()
         val lat = lastPt?.lat ?: existing.originLat ?: 56.9208
         val lon = lastPt?.lon ?: existing.originLon ?: 23.9707
+        val wasAirborne = existing.maxAltitudeM > 300.0 || existingPts.any {
+            it.phase == FlightPhase.CLIMB || it.phase == FlightPhase.CRUISE ||
+                it.phase == FlightPhase.DESCENT || it.phase == FlightPhase.APPROACH
+        }
+        phaseClassifier.restoreState(lastPt?.phase ?: FlightPhase.PARKED, wasAirborne)
+        if (isSimulated && existing.greatCircleDistanceM > 1000.0) {
+            simProgress = (existing.distanceFlownM / existing.greatCircleDistanceM).coerceIn(0.0, 0.98)
+            simTakeoffSampled = simProgress > 0.04
+            simTouchdownSampled = simProgress > 0.99
+        }
+        val hasBaro = sensorManager?.getDefaultSensor(Sensor.TYPE_PRESSURE) != null
 
         LiveFlightTelemetryBus.set(
             LiveFlightTelemetry(
@@ -374,14 +421,20 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
                 originAirport = originAirport,
                 destinationAirport = destinationAirport,
                 cabinClass = existing.cabinClass,
+                hasBarometerSensor = hasBaro || isSimulated,
                 lat = lat,
                 lon = lon,
+                hasValidFix = lastPt != null,
                 altitudeM = lastPt?.altitudeM ?: 0.0,
+                flightPhase = lastPt?.phase ?: FlightPhase.PARKED,
                 distanceFlownM = accumulatedDistanceM,
                 totalRouteDistanceM = existing.greatCircleDistanceM,
                 co2KgIcao = existing.co2KgIcao,
                 co2eKgRfi = existing.co2eKgRfi,
                 liveTrackPoints = liveTrackCoords.toList(),
+                liveTrackSamples = liveTrackSamples.toList(),
+                maxAltitudeM = maxAltitudeM,
+                maxSpeedMps = maxSpeedMps,
                 lastUpdatedMs = System.currentTimeMillis()
             )
         )
@@ -497,28 +550,40 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
                 latestRollDeg = latestRollDeg * 0.85f + roll * 0.15f
 
                 val cur = LiveFlightTelemetryBus.telemetry.value
+                val refElevFt = (if (phaseClassifier.hasBeenAirborne()) destinationAirport?.elevationFt else originAirport?.elevationFt)
+                    ?.toDouble() ?: 0.0
+                val aglFt = (cur.altitudeFt - refElevFt).coerceAtLeast(0.0)
                 val turb = turbulenceEngine.processAccelSample(
                     ax = ax,
                     ay = ay,
                     az = az,
                     phase = cur.flightPhase,
                     verticalSpeedFpm = cur.verticalSpeedFpm,
-                    timestampMs = now
+                    timestampMs = now,
+                    aglFt = aglFt
                 )
-                LiveFlightTelemetryBus.update {
-                    it.copy(
-                        pitchDeg = latestPitchDeg,
-                        rollDeg = latestRollDeg,
-                        currentVerticalG = turb.currentVerticalG,
-                        turbulenceRmsG = turb.rmsDeltaG,
-                        turbulenceLevel = turb.level,
-                        minVerticalG = turb.minG,
-                        maxVerticalG = turb.maxG,
-                        peakTakeoffG = turb.peakTakeoffG,
-                        peakLandingG = turb.peakLandingG,
-                        landingScore = turb.landingScore,
-                        recentGHistory = turb.recentGHistory
-                    )
+                // Throttle UI StateFlow emission to ~5 Hz (200 ms) to avoid 50 FPS Compose recomposition drain,
+                // while publishing immediately on turbulence band transition or touchdown score capture.
+                val urgent = turb.level != lastPublishedTurbLevel || turb.landingScore != lastLandingScore
+                if (urgent || now - lastAccelPublishMs >= 200L) {
+                    lastAccelPublishMs = now
+                    lastPublishedTurbLevel = turb.level
+                    lastLandingScore = turb.landingScore
+                    LiveFlightTelemetryBus.update {
+                        it.copy(
+                            pitchDeg = latestPitchDeg,
+                            rollDeg = latestRollDeg,
+                            currentVerticalG = turb.currentVerticalG,
+                            turbulenceRmsG = turb.rmsDeltaG,
+                            turbulenceLevel = turb.level,
+                            minVerticalG = turb.minG,
+                            maxVerticalG = turb.maxG,
+                            peakTakeoffG = turb.peakTakeoffG,
+                            peakLandingG = turb.peakLandingG,
+                            landingScore = turb.landingScore,
+                            recentGHistory = turb.recentGHistory
+                        )
+                    }
                 }
             }
         }
@@ -549,8 +614,23 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
         val aircraft = AircraftCatalog.findByCode(flight.aircraftCode)
         val totalDistM = AviationGeoMath.distanceMeters(origin.lat, origin.lon, dest.lat, dest.lon).coerceAtLeast(10_000.0)
         val nominalSec = totalDistM / (aircraft.cruiseSpeedKts / AviationGeoMath.KTS_PER_MPS)
-        val step = (simSpeedMultiplier.toDouble() * 4.0) / nominalSec.coerceAtLeast(300.0)
-        simProgress = (simProgress + step).coerceAtMost(1.0)
+        val rawStep = (simSpeedMultiplier.toDouble() * 4.0) / nominalSec.coerceAtLeast(300.0)
+        val targetProgress = (simProgress + rawStep).coerceAtMost(1.0)
+        // Guarantee sampling takeoff (0.03) and runway touchdown (0.987) milestones even at 60x-120x sim speed
+        val nextProgress = when {
+            !simTakeoffSampled && simProgress < 0.03 && targetProgress >= 0.03 -> {
+                simTakeoffSampled = true
+                0.03
+            }
+            !simTouchdownSampled && simProgress < 0.987 && targetProgress >= 0.987 -> {
+                simTouchdownSampled = true
+                0.987
+            }
+            else -> targetProgress
+        }
+        val actualStep = (nextProgress - simProgress).coerceAtLeast(0.0)
+        simProgress = nextProgress
+        simElapsedMs += (actualStep * nominalSec * 1000.0).toLong()
 
         val prev = LiveFlightTelemetryBus.telemetry.value
         val sample = FlightSimulatorEngine.sampleAtProgress(
@@ -623,12 +703,19 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
                 secondsSinceLastGnssFix = staleSec
             )
         }
-        // If user enabled Faraday Dead-Reckoning fallback and GNSS dropped > 18s while route is planned
+        // Only engage Faraday Dead-Reckoning after the aircraft is genuinely airborne and has not landed,
+        // preventing false cruise projection while sitting at the departure gate or high-altitude arrival gate (DEN/MEX).
+        val refElevM = (if (phaseClassifier.hasBeenAirborne()) destinationAirport?.elevationFt else originAirport?.elevationFt)
+            ?.div(AviationGeoMath.FEET_PER_METER) ?: 0.0
+        val aglM = (cur.altitudeM - refElevM).coerceAtLeast(0.0)
         val shouldEstimate = settings.deadReckoningFallbackEnabled &&
             staleSec >= 18L &&
             originAirport != null &&
             destinationAirport != null &&
-            (cur.groundSpeedMps > 35f || cur.altitudeM > 1500.0 || lastFixEpochMs == 0L)
+            lastFixEpochMs > 0L &&
+            phaseClassifier.hasBeenAirborne() &&
+            cur.flightPhase != FlightPhase.LANDED &&
+            (cur.groundSpeedMps > 45f || aglM > 500.0)
 
         if (shouldEstimate) {
             val aircraft = AircraftCatalog.findByCode(cur.aircraftCode)
@@ -681,10 +768,15 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
         simRoll: Float?
     ) {
         val flight = activeFlight ?: return
+        if (isStopping) return
         val aircraft = AircraftCatalog.findByCode(flight.aircraftCode)
 
         if (altitudeM > maxAltitudeM) maxAltitudeM = altitudeM
         if (speedMps > maxSpeedMps) maxSpeedMps = speedMps
+        if (speedMps > 5f) {
+            speedSumMps += speedMps.toDouble()
+            speedSampleCount++
+        }
 
         val dtHours = ((nowMs - lastSampledEpochMs).coerceIn(200L, 60_000L) / 3_600_000.0) *
             if (isSimulated) simSpeedMultiplier.toDouble() * 4.0 else 1.0
@@ -735,13 +827,15 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
             }
         }
 
+        val destElevFt = destinationAirport?.elevationFt?.toDouble() ?: 0.0
+        val aglFt = (altFt - (if (phaseClassifier.hasBeenAirborne()) destElevFt else (originAirport?.elevationFt?.toDouble() ?: 0.0))).coerceAtLeast(0.0)
         val turbSnapshot = simLoadG?.let { g ->
-            turbulenceEngine.processSimulatedLoadG(g, phase, vsiFpm, simTakeoffG, nowMs)
+            turbulenceEngine.processSimulatedLoadG(g, phase, vsiFpm, simTakeoffG, nowMs, aglFt)
         }
 
         val effectiveCabinAltFt = (baroReading?.cabinAltitudeFt ?: (latestCabinAltM?.times(AviationGeoMath.FEET_PER_METER))
             ?: if (altFt > 10_000.0) aircraft.typicalCabinAltFt.toDouble() else altFt)
-        val elapsedMs = nowMs - flight.startTimeMs
+        val elapsedMs = if (isSimulated && simElapsedMs > 0L) simElapsedMs else (nowMs - flight.startTimeMs)
         val health = CabinHealthEngine.evaluate(
             cabinAltitudeFt = effectiveCabinAltFt,
             elapsedFlightMs = elapsedMs,
@@ -784,10 +878,13 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
             )
         }
 
+        val curG = turbSnapshot?.currentVerticalG ?: LiveFlightTelemetryBus.telemetry.value.currentVerticalG
         val lastCoord = liveTrackCoords.lastOrNull()
         if (lastCoord == null || AviationGeoMath.distanceMeters(lastCoord.first, lastCoord.second, lat, lon) > 150.0) {
             liveTrackCoords.add(lat to lon)
+            liveTrackSamples.add(TrackRenderSample(lat, lon, altitudeM, speedMps, curG, phase))
             if (liveTrackCoords.size > 600) liveTrackCoords.removeAt(0)
+            if (liveTrackSamples.size > 600) liveTrackSamples.removeAt(0)
         }
 
         val distKm = maxOf(progress.distanceFlownM, progress.totalRouteDistanceM, accumulatedDistanceM) / 1000.0
@@ -848,8 +945,10 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
                 cosmicDoseRateMicroSvPerHr = doseRate,
                 cumulativeCosmicDoseMicroSv = cumulativeCosmicMicroSv,
                 estimatedSpo2Pct = health.estimatedSpo2Pct,
+                hypoxiaLevel = health.hypoxiaLevel,
                 recommendedWaterMl = health.recommendedWaterMlSoFar,
                 nextStretchMinutes = health.nextDvtStretchMinutes,
+                dvtStretchDue = health.dvtStretchDue,
                 co2KgIcao = carbon.co2KgIcaoDirect,
                 co2eKgRfi = carbon.co2eKgRfi,
                 overflownCountry = countryName,
@@ -858,6 +957,7 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
                 diversionAirports = diversions,
                 sunWindowInfo = sunInfo,
                 liveTrackPoints = liveTrackCoords.toList(),
+                liveTrackSamples = liveTrackSamples.toList(),
                 maxAltitudeM = maxAltitudeM,
                 maxSpeedMps = maxSpeedMps,
                 secondsSinceLastGnssFix = if (source == PositionSource.GNSS_LIVE) 0L else cur.secondsSinceLastGnssFix,
@@ -865,8 +965,8 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
             )
         }
 
-        // Persist point to crash-safe WAL SQLite every 3 seconds
-        if (nowMs - lastDbPersistMs >= 3_000L) {
+        // Persist point to crash-safe WAL SQLite every 3 seconds (serialized & guarded against stop race)
+        if (nowMs - lastDbPersistMs >= 3_000L && !isStopping) {
             lastDbPersistMs = nowMs
             pointCount++
             val snap = LiveFlightTelemetryBus.telemetry.value
@@ -886,7 +986,10 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
                 phase = phase,
                 isEstimated = source == PositionSource.DEAD_RECKONING
             )
-            lifecycleScope.launch(Dispatchers.IO) {
+            val prevPersist = persistJob
+            persistJob = lifecycleScope.launch(Dispatchers.IO) {
+                prevPersist?.join()
+                if (isStopping || activeFlight?.id != flight.id) return@launch
                 app.flightRepository.insertPoint(pt)
                 val updated = flight.copy(
                     distanceFlownM = maxOf(accumulatedDistanceM, snap.distanceFlownM),
@@ -904,8 +1007,10 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
                     co2eKgRfi = snap.co2eKgRfi,
                     pointCount = pointCount
                 )
-                activeFlight = updated
-                app.flightRepository.updateFlight(updated)
+                if (!isStopping && activeFlight?.id == flight.id) {
+                    activeFlight = updated
+                    app.flightRepository.updateFlight(updated)
+                }
             }
         }
 
@@ -920,19 +1025,55 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
     }
 
     private suspend fun stopFlightSession() {
+        isStopping = true
         stopSensorsAndTicker()
+        // Wait for any in-flight 3-second DB persist to finish so it can never resurrect isActive=true
+        persistJob?.join()
+        persistJob = null
+
         val flight = activeFlight
         val snap = LiveFlightTelemetryBus.telemetry.value
         val now = System.currentTimeMillis()
         if (flight != null) {
-            val durSec = ((now - flight.startTimeMs) / 1000.0).coerceAtLeast(1.0)
+            if (snap.hasValidFix) {
+                pointCount++
+                app.flightRepository.insertPoint(
+                    FlightPointEntity(
+                        flightId = flight.id,
+                        timestampMs = now,
+                        lat = snap.lat,
+                        lon = snap.lon,
+                        altitudeM = snap.altitudeM,
+                        speedMps = snap.groundSpeedMps,
+                        bearingDeg = snap.trueTrackDeg,
+                        verticalSpeedMps = snap.verticalSpeedMps,
+                        accuracyM = snap.accuracyM,
+                        cabinPressureHpa = snap.cabinPressureHpa,
+                        cabinAltitudeM = snap.cabinAltitudeM,
+                        verticalG = snap.currentVerticalG,
+                        phase = snap.flightPhase,
+                        isEstimated = snap.positionSource == PositionSource.DEAD_RECKONING
+                    )
+                )
+            }
+            val effectiveEndMs = if (isSimulated && simElapsedMs > 60_000L) {
+                flight.startTimeMs + simElapsedMs
+            } else {
+                now
+            }
+            val durSec = ((effectiveEndMs - flight.startTimeMs) / 1000.0).coerceAtLeast(1.0)
             val finalDistM = maxOf(accumulatedDistanceM, snap.distanceFlownM)
+            val computedAvgSpeed = if (speedSampleCount > 0) {
+                (speedSumMps / speedSampleCount).toFloat()
+            } else {
+                (finalDistM / durSec).toFloat().coerceAtMost(380f)
+            }
             val finished = flight.copy(
-                endTimeMs = now,
+                endTimeMs = effectiveEndMs,
                 distanceFlownM = finalDistM,
                 maxAltitudeM = maxAltitudeM,
                 maxSpeedMps = maxSpeedMps,
-                avgSpeedMps = (finalDistM / durSec).toFloat(),
+                avgSpeedMps = computedAvgSpeed,
                 maxCabinAltitudeM = maxCabinAltM,
                 minCabinPressureHpa = minCabinPressureHpa,
                 maxTurbulenceG = snap.maxVerticalG,

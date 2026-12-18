@@ -34,7 +34,7 @@ class TurbulenceAndLandingEngine {
     private var peakTakeoffG = 0f
     private var peakLandingG = 0f
     private var landingScore: Int? = null
-    private var lastTouchdownTimestampMs = 0L
+    private var touchdownWindowStartMs = 0L
 
     fun reset() {
         recentDeviations.clear()
@@ -45,7 +45,7 @@ class TurbulenceAndLandingEngine {
         peakTakeoffG = 0f
         peakLandingG = 0f
         landingScore = null
-        lastTouchdownTimestampMs = 0L
+        touchdownWindowStartMs = 0L
     }
 
     fun processAccelSample(
@@ -54,7 +54,8 @@ class TurbulenceAndLandingEngine {
         az: Float,
         phase: FlightPhase,
         verticalSpeedFpm: Double,
-        timestampMs: Long
+        timestampMs: Long,
+        aglFt: Double? = null
     ): TurbulenceSnapshot {
         val mag = sqrt(ax * ax + ay * ay + az * az)
         // Slow low-pass baseline (~1g) adapts cleanly to sensor calibration bias
@@ -81,12 +82,16 @@ class TurbulenceAndLandingEngine {
             }
         }
 
-        // Touchdown impact peak & landing score during approach/landing
-        if (phase == FlightPhase.APPROACH || phase == FlightPhase.LANDED) {
-            if (loadG >= 1.08f && loadG > peakLandingG && timestampMs - lastTouchdownTimestampMs > 2000L) {
+        // Touchdown impact peak & landing score only near runway altitude (not 3,500 ft approach turbulence!)
+        val nearRunway = phase == FlightPhase.LANDED ||
+            (phase == FlightPhase.APPROACH && (aglFt == null || aglFt <= 450.0))
+        if (nearRunway && loadG >= 1.08f) {
+            val withinActiveTouchdown = touchdownWindowStartMs == 0L ||
+                (timestampMs - touchdownWindowStartMs) in 0L..TOUCHDOWN_CAPTURE_WINDOW_MS
+            if (withinActiveTouchdown && loadG > peakLandingG) {
+                if (touchdownWindowStartMs == 0L) touchdownWindowStartMs = timestampMs
                 peakLandingG = loadG
                 landingScore = computeLandingScore(loadG, abs(verticalSpeedFpm))
-                lastTouchdownTimestampMs = timestampMs
             }
         }
 
@@ -117,7 +122,8 @@ class TurbulenceAndLandingEngine {
         phase: FlightPhase,
         verticalSpeedFpm: Double,
         takeoffHorizG: Float,
-        timestampMs: Long
+        timestampMs: Long,
+        aglFt: Double? = null
     ): TurbulenceSnapshot {
         val clamped = loadG.coerceIn(0.2f, 3.0f)
         val deltaG = clamped - 1.0f
@@ -133,10 +139,12 @@ class TurbulenceAndLandingEngine {
         if (phase == FlightPhase.TAKEOFF && takeoffHorizG > peakTakeoffG) {
             peakTakeoffG = takeoffHorizG
         }
-        if ((phase == FlightPhase.APPROACH || phase == FlightPhase.LANDED) && clamped >= 1.10f && clamped > peakLandingG) {
+        val nearRunway = phase == FlightPhase.LANDED ||
+            (phase == FlightPhase.APPROACH && (aglFt == null || aglFt <= 450.0))
+        if (nearRunway && clamped >= 1.10f && clamped > peakLandingG) {
+            if (touchdownWindowStartMs == 0L) touchdownWindowStartMs = timestampMs
             peakLandingG = clamped
             landingScore = computeLandingScore(clamped, abs(verticalSpeedFpm))
-            lastTouchdownTimestampMs = timestampMs
         }
 
         val rms = if (recentDeviations.isNotEmpty()) {
@@ -159,6 +167,8 @@ class TurbulenceAndLandingEngine {
     }
 
     companion object {
+        private const val TOUCHDOWN_CAPTURE_WINDOW_MS = 3_500L
+
         /**
          * EDR-inspired commercial passenger RMS vertical acceleration bands:
          * Smooth < 0.05g, Light 0.05..0.14g, Moderate 0.14..0.28g, Severe >= 0.28g.

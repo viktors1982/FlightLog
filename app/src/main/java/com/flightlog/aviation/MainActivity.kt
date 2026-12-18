@@ -1,13 +1,22 @@
 package com.flightlog.aviation
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.core.content.ContextCompat
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CardTravel
 import androidx.compose.material.icons.filled.FlightTakeoff
@@ -67,13 +76,24 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val vm: FlightLogViewModel = viewModel()
-            val settings by vm.settings.collectAsStateWithLifecycle()
+            val loadedSettings by vm.settingsLoaded.collectAsStateWithLifecycle()
 
-            FlightLogTheme(themeMode = settings.themeMode) {
-                if (!settings.onboardingCompleted) {
-                    OnboardingScreen(onFinish = { vm.setOnboardingCompleted(true) })
-                } else {
-                    FlightLogRootApp(viewModel = vm)
+            val s = loadedSettings
+            if (s == null) {
+                FlightLogTheme(themeMode = com.flightlog.aviation.data.model.AppThemeMode.OLED_BLACK) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background)
+                    )
+                }
+            } else {
+                FlightLogTheme(themeMode = s.themeMode) {
+                    if (!s.onboardingCompleted) {
+                        OnboardingScreen(onFinish = { vm.setOnboardingCompleted(true) })
+                    } else {
+                        FlightLogRootApp(viewModel = vm)
+                    }
                 }
             }
         }
@@ -108,6 +128,14 @@ private fun FlightLogRootApp(viewModel: FlightLogViewModel) {
     var planDialogMode by remember { mutableStateOf<PlanDialogMode?>(null) }
     var showSimPresets by remember { mutableStateOf(false) }
     var showAddSighting by remember { mutableStateOf(false) }
+    var pendingLiveStart by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    val livePermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        pendingLiveStart?.invoke()
+        pendingLiveStart = null
+    }
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { ev ->
@@ -124,6 +152,7 @@ private fun FlightLogRootApp(viewModel: FlightLogViewModel) {
     // Detail Screen overlay when a flight is opened from Logbook
     val detailId = selectedDetailFlightId
     if (detailId != null) {
+        BackHandler { selectedDetailFlightId = null }
         val flight by viewModel.observeFlight(detailId).collectAsStateWithLifecycle(initialValue = null)
         val pts by viewModel.observePoints(detailId).collectAsStateWithLifecycle(initialValue = emptyList())
         val notes by viewModel.observeNotes(detailId).collectAsStateWithLifecycle(initialValue = emptyList())
@@ -158,7 +187,21 @@ private fun FlightLogRootApp(viewModel: FlightLogViewModel) {
             onDismiss = { planDialogMode = null },
             onStartLive = { o, d, fn, air, ac, seat, cc ->
                 planDialogMode = null
-                viewModel.startLiveFlight(o, d, fn, air, ac, seat, cc)
+                val startAction = { viewModel.startLiveFlight(o, d, fn, air, ac, seat, cc) }
+                val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                if (hasFine) {
+                    startAction()
+                } else {
+                    pendingLiveStart = startAction
+                    val perms = buildList {
+                        add(Manifest.permission.ACCESS_FINE_LOCATION)
+                        add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            add(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    }.toTypedArray()
+                    livePermLauncher.launch(perms)
+                }
             },
             onStartSim = { o, d, fn, ac, cc ->
                 planDialogMode = null
@@ -305,6 +348,7 @@ private fun FlightLogRootApp(viewModel: FlightLogViewModel) {
                 stats = passportStats,
                 includeSimulated = includeSim,
                 settings = settings,
+                worldLoaded = worldData.isLoaded,
                 searchAirports = viewModel::searchAirports,
                 findAirport = viewModel::findAirport,
                 onToggleIncludeSim = viewModel::toggleIncludeSimInPassport,
@@ -324,6 +368,7 @@ private fun FlightLogRootApp(viewModel: FlightLogViewModel) {
                 onSetTheme = viewModel::setThemeMode,
                 onSetUnits = viewModel::setUnitSystem,
                 onSetCoordFormat = viewModel::setCoordFormat,
+                onSetTrackColorMode = viewModel::setTrackColorMode,
                 onSetHomeAirport = viewModel::setHomeAirportIata,
                 onSetDefaultCabin = viewModel::setDefaultCabinClass,
                 onToggleRfi = viewModel::setIncludeRfiInCarbon,

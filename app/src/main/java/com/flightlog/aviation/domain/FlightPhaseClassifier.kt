@@ -16,6 +16,13 @@ class FlightPhaseClassifier {
         hasBeenAirborne = false
     }
 
+    fun restoreState(phase: FlightPhase, airborne: Boolean) {
+        currentPhase = phase
+        hasBeenAirborne = airborne
+    }
+
+    fun hasBeenAirborne(): Boolean = hasBeenAirborne
+
     fun current(): FlightPhase = currentPhase
 
     fun classify(

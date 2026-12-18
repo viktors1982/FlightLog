@@ -52,6 +52,8 @@ class FlightLogViewModel(application: Application) : AndroidViewModel(applicatio
 
     val telemetry: StateFlow<LiveFlightTelemetry> = LiveFlightTelemetryBus.telemetry
     val worldData: StateFlow<OfflineWorldData> = app.worldRepository.worldData
+    val settingsLoaded: StateFlow<FlightSettings?> = app.settingsRepository.settingsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val settings: StateFlow<FlightSettings> = app.settingsRepository.settingsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FlightSettings())
 

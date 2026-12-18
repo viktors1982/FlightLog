@@ -43,6 +43,15 @@ data class SunWindowInfo(
     val goldenHourMinutesRemaining: Int?
 )
 
+data class TrackRenderSample(
+    val lat: Double,
+    val lon: Double,
+    val altitudeM: Double,
+    val speedMps: Float,
+    val verticalG: Float,
+    val phase: FlightPhase
+)
+
 data class LiveFlightTelemetry(
     val isRecording: Boolean = false,
     val isPaused: Boolean = false,
@@ -116,8 +125,10 @@ data class LiveFlightTelemetry(
     val cosmicDoseRateMicroSvPerHr: Double = 0.0,
     val cumulativeCosmicDoseMicroSv: Double = 0.0,
     val estimatedSpo2Pct: Double = 98.5,
+    val hypoxiaLevel: String = "Optimal (Dreamliner/A350 class)",
     val recommendedWaterMl: Int = 0,
     val nextStretchMinutes: Int = 90,
+    val dvtStretchDue: Boolean = false,
     val co2KgIcao: Double = 0.0,
     val co2eKgRfi: Double = 0.0,
 
@@ -141,6 +152,7 @@ data class LiveFlightTelemetry(
 
     // Live track snippet for fast map rendering
     val liveTrackPoints: List<Pair<Double, Double>> = emptyList(),
+    val liveTrackSamples: List<TrackRenderSample> = emptyList(),
     val maxAltitudeM: Double = 0.0,
     val maxSpeedMps: Float = 0f,
     val simSpeedMultiplier: Int = 10,

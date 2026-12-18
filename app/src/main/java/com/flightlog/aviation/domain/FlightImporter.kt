@@ -32,7 +32,7 @@ object FlightImporter {
     }
 
     private fun importJsonOrGeoJson(text: String, fallbackName: String): List<ImportedFlightBundle> {
-        val root = JSONObject(text)
+        val root = runCatching { JSONObject(text) }.getOrNull() ?: return emptyList()
         if (root.optString("format") == "FlightLogBackup") {
             return importBackupJson(root)
         }
@@ -149,16 +149,18 @@ object FlightImporter {
     private fun importGeoJson(root: JSONObject, fallbackName: String): ImportedFlightBundle? {
         val features = root.optJSONArray("features") ?: return null
         val pts = ArrayList<FlightPointEntity>()
+        val notes = ArrayList<FlightNoteEntity>()
         var title = fallbackName
         var origin = ""
         var dest = ""
         var aircraft = "A223"
         val now = System.currentTimeMillis()
         for (i in 0 until features.length()) {
-            val f = features.getJSONObject(i)
+            val f = features.optJSONObject(i) ?: continue
             val geom = f.optJSONObject("geometry") ?: continue
-            if (geom.optString("type") == "LineString") {
-                val props = f.optJSONObject("properties")
+            val geomType = geom.optString("type")
+            val props = f.optJSONObject("properties")
+            if (geomType == "LineString") {
                 if (props != null) {
                     title = props.optString("title", title)
                     origin = props.optString("origin", origin)
@@ -167,7 +169,7 @@ object FlightImporter {
                 }
                 val coords = geom.optJSONArray("coordinates") ?: continue
                 for (k in 0 until coords.length()) {
-                    val c = coords.getJSONArray(k)
+                    val c = coords.optJSONArray(k) ?: continue
                     if (c.length() < 2) continue
                     val lon = c.getDouble(0)
                     val lat = c.getDouble(1)
@@ -190,29 +192,60 @@ object FlightImporter {
                         )
                     )
                 }
+            } else if (geomType == "Point") {
+                val c = geom.optJSONArray("coordinates") ?: continue
+                if (c.length() < 2) continue
+                val lon = c.getDouble(0)
+                val lat = c.getDouble(1)
+                val alt = if (c.length() >= 3) c.getDouble(2) else 0.0
+                val ts = props?.optString("timestamp")?.let { parseIsoTime(it) } ?: now
+                val cat = runCatching { FlightNoteCategory.valueOf(props?.optString("category", "LANDMARK") ?: "LANDMARK") }
+                    .getOrDefault(FlightNoteCategory.LANDMARK)
+                notes.add(
+                    FlightNoteEntity(
+                        flightId = 0L,
+                        timestampMs = ts,
+                        lat = lat,
+                        lon = lon,
+                        altitudeM = alt,
+                        speedMps = 0f,
+                        category = cat,
+                        title = props?.optString("title", "Sighting") ?: "Sighting",
+                        description = props?.optString("description", "") ?: "",
+                        nearestCity = props?.optString("nearestCity", "") ?: ""
+                    )
+                )
             }
         }
         if (pts.isEmpty()) return null
-        return buildBundleFromPoints(title, origin, dest, aircraft, pts)
+        return buildBundleFromPoints(title, origin, dest, aircraft, pts, notes)
     }
 
     private fun importGpx(text: String, fallbackName: String): ImportedFlightBundle? {
         val nameRegex = Regex("<name>(.*?)</name>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
         val title = nameRegex.find(text)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotBlank() } ?: fallbackName
+        val latAttrRegex = Regex("""\blat=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+        val lonAttrRegex = Regex("""\blon=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
         val trkptRegex = Regex(
-            """<trkpt[^>]*lat=["']([^"']+)["'][^>]*lon=["']([^"']+)["'][^>]*>(.*?)</trkpt>""",
+            """<trkpt\b([^>]*?)(?:/>|>(.*?)</trkpt>)""",
+            setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)
+        )
+        val wptRegex = Regex(
+            """<wpt\b([^>]*?)(?:/>|>(.*?)</wpt>)""",
             setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)
         )
         val eleRegex = Regex("<ele>([^<]+)</ele>", RegexOption.IGNORE_CASE)
         val timeRegex = Regex("<time>([^<]+)</time>", RegexOption.IGNORE_CASE)
+        val descRegex = Regex("<desc>(.*?)</desc>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
 
         val pts = ArrayList<FlightPointEntity>()
         val fallbackStart = System.currentTimeMillis()
         var idx = 0
         for (m in trkptRegex.findAll(text)) {
-            val lat = m.groupValues[1].toDoubleOrNull() ?: continue
-            val lon = m.groupValues[2].toDoubleOrNull() ?: continue
-            val body = m.groupValues[3]
+            val attrs = m.groupValues[1]
+            val lat = latAttrRegex.find(attrs)?.groupValues?.get(1)?.toDoubleOrNull() ?: continue
+            val lon = lonAttrRegex.find(attrs)?.groupValues?.get(1)?.toDoubleOrNull() ?: continue
+            val body = m.groupValues[2]
             val ele = eleRegex.find(body)?.groupValues?.get(1)?.trim()?.toDoubleOrNull() ?: 0.0
             val ts = timeRegex.find(body)?.groupValues?.get(1)?.trim()?.let { parseIsoTime(it) }
                 ?: (fallbackStart + idx * 5000L)
@@ -235,8 +268,35 @@ object FlightImporter {
             )
             idx++
         }
+
+        val notes = ArrayList<FlightNoteEntity>()
+        for (m in wptRegex.findAll(text)) {
+            val attrs = m.groupValues[1]
+            val lat = latAttrRegex.find(attrs)?.groupValues?.get(1)?.toDoubleOrNull() ?: continue
+            val lon = lonAttrRegex.find(attrs)?.groupValues?.get(1)?.toDoubleOrNull() ?: continue
+            val body = m.groupValues[2]
+            val ele = eleRegex.find(body)?.groupValues?.get(1)?.trim()?.toDoubleOrNull() ?: 0.0
+            val ts = timeRegex.find(body)?.groupValues?.get(1)?.trim()?.let { parseIsoTime(it) } ?: fallbackStart
+            val wName = nameRegex.find(body)?.groupValues?.get(1)?.trim()?.ifBlank { "Waypoint" } ?: "Waypoint"
+            val wDesc = descRegex.find(body)?.groupValues?.get(1)?.trim().orEmpty()
+            notes.add(
+                FlightNoteEntity(
+                    flightId = 0L,
+                    timestampMs = ts,
+                    lat = lat,
+                    lon = lon,
+                    altitudeM = ele,
+                    speedMps = 0f,
+                    category = FlightNoteCategory.LANDMARK,
+                    title = wName,
+                    description = wDesc,
+                    nearestCity = ""
+                )
+            )
+        }
+
         if (pts.isEmpty()) return null
-        return buildBundleFromPoints(title, "", "", "A223", pts)
+        return buildBundleFromPoints(title, "", "", "A223", pts, notes)
     }
 
     private fun importKml(text: String, fallbackName: String): ImportedFlightBundle? {
@@ -282,13 +342,23 @@ object FlightImporter {
     private fun importIgc(text: String, fallbackName: String): ImportedFlightBundle? {
         val pts = ArrayList<FlightPointEntity>()
         var baseDayMs = System.currentTimeMillis()
+        var dayOffsetMs = 0L
+        var lastRawTs = Long.MIN_VALUE
         var title = fallbackName
+        var aircraftCode = "A223"
+        val dateRegex = Regex("""(\d{6})""")
         val lines = text.lines()
-        for (line in lines) {
-            if (line.startsWith("HFDTE") && line.length >= 11) {
-                val d = line.substring(5, 11)
-                val sdf = SimpleDateFormat("ddMMyy", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
-                runCatching { baseDayMs = sdf.parse(d)?.time ?: baseDayMs }
+        for (rawLine in lines) {
+            val line = rawLine.trim()
+            if (line.startsWith("HFDTE")) {
+                // Supports both legacy "HFDTE181226" and modern "HFDTEDATE:181226,01"
+                val datePart = dateRegex.find(line.substring(5))?.groupValues?.get(1)
+                if (datePart != null) {
+                    val sdf = SimpleDateFormat("ddMMyy", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+                    runCatching { baseDayMs = sdf.parse(datePart)?.time ?: baseDayMs }
+                }
+            } else if (line.startsWith("HFGTY") && line.contains(':')) {
+                aircraftCode = line.substringAfter(':').trim().ifBlank { aircraftCode }
             } else if (line.startsWith("HFGID") && line.contains(':')) {
                 title = line.substringAfter(':').trim().ifBlank { title }
             } else if (line.startsWith("B") && line.length >= 35) {
@@ -306,7 +376,13 @@ object FlightImporter {
 
                 val lat = latSign * (latDeg + latMinTh / 60_000.0)
                 val lon = lonSign * (lonDeg + lonMinTh / 60_000.0)
-                val ts = baseDayMs + ((hh * 3600L + mm * 60L + ss) * 1000L)
+                val secOfDayMs = (hh * 3600L + mm * 60L + ss) * 1000L
+                // Handle UTC midnight rollover cleanly on overnight long-haul flights
+                if (lastRawTs != Long.MIN_VALUE && secOfDayMs + 3_600_000L < lastRawTs) {
+                    dayOffsetMs += 86_400_000L
+                }
+                lastRawTs = secOfDayMs
+                val ts = baseDayMs + dayOffsetMs + secOfDayMs
                 pts.add(
                     FlightPointEntity(
                         flightId = 0L,
@@ -327,7 +403,7 @@ object FlightImporter {
             }
         }
         if (pts.isEmpty()) return null
-        return buildBundleFromPoints(title, "", "", "A223", pts)
+        return buildBundleFromPoints(title, "", "", aircraftCode, pts)
     }
 
     private fun buildBundleFromPoints(
@@ -335,7 +411,8 @@ object FlightImporter {
         originIata: String,
         destIata: String,
         aircraftCode: String,
-        rawPts: List<FlightPointEntity>
+        rawPts: List<FlightPointEntity>,
+        notes: List<FlightNoteEntity> = emptyList()
     ): ImportedFlightBundle {
         val enriched = ArrayList<FlightPointEntity>(rawPts.size)
         var totalDistM = 0.0
@@ -394,7 +471,7 @@ object FlightImporter {
             co2eKgRfi = carbon.co2eKgRfi,
             pointCount = enriched.size
         )
-        return ImportedFlightBundle(flight, enriched, emptyList())
+        return ImportedFlightBundle(flight, enriched, notes)
     }
 
     private fun parseIsoTime(raw: String): Long? {

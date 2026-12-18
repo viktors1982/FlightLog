@@ -89,5 +89,18 @@ class ScienceHealthAndSolarEnginesTest {
         // < 4 satellites -> invalid DOP 99.9
         val poor = GnssAviationAnalyzer.computeDop(goodSats.take(3))
         assertEquals(99.9f, poor.first, 0.1f)
+
+        // DST-aware offline ICU ZoneId UTC offsets: Riga winter (+2) vs summer (+3), Canary Islands vs Madrid
+        val jan15Ms = 1_768_478_400_000L // 2026-01-15T12:00:00Z
+        val jul15Ms = 1_784_116_800_000L // 2026-07-15T12:00:00Z
+        assertEquals(2.0, com.flightlog.aviation.data.model.Airport.estimateUtcOffsetHours("LV", 24.0, jan15Ms), 0.01)
+        assertEquals(3.0, com.flightlog.aviation.data.model.Airport.estimateUtcOffsetHours("LV", 24.0, jul15Ms), 0.01)
+        assertEquals(0.0, com.flightlog.aviation.data.model.Airport.estimateUtcOffsetHours("ES", -15.4, jan15Ms), 0.01)
+        assertEquals(1.0, com.flightlog.aviation.data.model.Airport.estimateUtcOffsetHours("ES", -3.6, jan15Ms), 0.01)
+
+        // Equation of Time in November (~+16 min) reflected in subsolar point
+        val nov3Ms = 1_793_707_200_000L // 2026-11-03T12:00:00Z
+        val subNov = SolarTerminatorEngine.computeSubsolarPoint(nov3Ms)
+        assertTrue("Expected positive November EoT (~16 min), got ${subNov.eqTimeMin}", subNov.eqTimeMin in 12.0..18.0)
     }
 }

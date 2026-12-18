@@ -22,6 +22,10 @@
     <string name="cockpit_ready_subtitle" formatted="false">Darbojas 100% bezsaistē lidmašīnas režīmā · Iebūvētas 5 463 lidostas un planētas globuss</string>
     <string name="alert_ear_pressure_title">Straujāks salona spiediena kāpums</string>
     <string name="alert_ear_pressure_body">Salons strauji pazeminās nolaišanās laikā. Norij siekalas, nožāvājies vai izlīdzini spiedienu ausīs.</string>
+    <string name="alert_dvt_stretch_title">Salona kustību atgādinājums (90 min)</string>
+    <string name="alert_dvt_stretch_body">Izkustini potītes, izstiep kājas vai īsi pastaigājies pa eju un padzeries ūdeni veselīgai asinsritei.</string>
+    <string name="confirm_delete_title">Dzēst lidojuma ierakstu?</string>
+    <string name="confirm_delete_body">Vai neatgriezeniski dzēst \"%1$s\" kopā ar visu ierakstīto telemetrijas maršrutu un novērojumiem?</string>
 
     <string name="metric_flown">NOLIDOTS</string>
     <string name="metric_progress">PROGRESS</string>
@@ -147,6 +151,12 @@
     <string name="settings_section_units">Mērvienības un koordinātas</string>
     <string name="settings_unit_system">Mērvienību sistēma</string>
     <string name="settings_coord_format">Koordinātu formāts</string>
+    <string name="settings_track_color">Lidojuma trases krāsojums</string>
+    <string name="track_color_altitude">Augstums</string>
+    <string name="track_color_speed">Ātrums</string>
+    <string name="track_color_phase">Fāze</string>
+    <string name="track_color_turbulence">Turbulence</string>
+    <string name="track_color_solid">Vienkrāsains</string>
     <string name="settings_section_flight_defaults">Lidojuma noklusējumi</string>
     <string name="settings_home_airport">Mājas lidosta</string>
     <string name="settings_rfi_title">Iekļaut ne-CO₂ kondensācijas RFI (1.9×)</string>

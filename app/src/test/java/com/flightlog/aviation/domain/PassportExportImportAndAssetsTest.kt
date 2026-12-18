@@ -48,6 +48,15 @@ class PassportExportImportAndAssetsTest {
         assertEquals("INT", oceanIso)
         assertTrue(oceanName.contains("International"))
 
+        // Enclave regression: Maseru, Lesotho (-29.31, 27.48) inside South Africa must resolve to Lesotho (LS), not ZA!
+        val (lsName, lsIso) = FlyoverAndDiversionEngine.resolveCountry(-29.31, 27.48, countries)
+        assertEquals("LS", lsIso)
+        assertTrue(lsName.contains("Lesotho", ignoreCase = true))
+
+        // Polar ETOPS regression: high-Arctic route (82°N) must still return all 5 nearest diversion airports
+        val polarDiv = FlyoverAndDiversionEngine.findNearestDiversionAirports(82.0, 20.0, 11_500.0, 240f, 19.0, airports, maxResults = 5)
+        assertEquals(5, polarDiv.size)
+
         // Verify "What's Below Me?" & Diversion Radar over Riga and mid-Atlantic ETOPS
         val flyoverRiga = FlyoverAndDiversionEngine.analyze(56.95, 24.10, 11_000.0, 230f, 255.0, 17.5, countries, cities, airports)
         assertTrue(flyoverRiga.nearbyCities.any { it.name.equals("Riga", ignoreCase = true) })
@@ -77,6 +86,20 @@ class PassportExportImportAndAssetsTest {
         assertTrue("Dreamliner cabin pressure should correspond to ~6,000 ft (~812 hPa)", cruise.cabinPressureHpa in 790.0..840.0)
         assertTrue("Approach touchdown should register >1.1g spike", approach.verticalG >= 1.15f)
         assertTrue(landed.isFinished)
+
+        // Regression: smooth step-climb respects ceiling & has no 600m altitude cliff at f=0.55 / f=0.82
+        val beforeDesc = FlightSimulatorEngine.sampleAtProgress(lax, syd, b789, 0.819)
+        val startDesc = FlightSimulatorEngine.sampleAtProgress(lax, syd, b789, 0.821)
+        assertTrue("No instant cliff at TOD: ${beforeDesc.altitudeM} vs ${startDesc.altitudeM}", kotlin.math.abs(beforeDesc.altitudeM - startDesc.altitudeM) < 250.0)
+        assertTrue("Step climb must not exceed aircraft ceiling", beforeDesc.altitudeM * AviationGeoMath.FEET_PER_METER <= b789.ceilingFt + 1.0)
+
+        // Regression: high-elevation origin (DEN 5,431 ft) -> sea-level dest (RIX 36 ft) cabin pressurizes down to sea level!
+        val den = airports["DEN"]!!
+        val rix = airports["RIX"]!!
+        val a223 = AircraftCatalog.findByCode("A223")
+        val denRixLanded = FlightSimulatorEngine.sampleAtProgress(den, rix, a223, 0.995)
+        val landedCabinAltM = CabinBarometerEngine.pressureToAltitudeM(denRixLanded.cabinPressureHpa)
+        assertTrue("Expected sea-level cabin altitude at RIX landing (<200m), got $landedCabinAltM m", landedCabinAltM < 200.0)
     }
 
     @Test
@@ -146,11 +169,23 @@ class PassportExportImportAndAssetsTest {
         assertEquals(3, restoredJson[0].points.size)
         assertEquals(1, restoredJson[0].notes.size)
 
-        // 2. GPX 1.1 round-trip
+        // 2. GPX 1.1 round-trip (including <wpt> sightings + reversed lon/lat attribute order)
         val gpx = FlightExporter.toGpx(flight, pts, notes)
         val restoredGpx = FlightImporter.importAuto(gpx)
         assertEquals(1, restoredGpx.size)
         assertEquals(3, restoredGpx[0].points.size)
+        assertEquals(1, restoredGpx[0].notes.size)
+
+        val reversedGpx = """
+            <gpx version="1.1"><trk><name>Rev</name><trkseg>
+              <trkpt lon="23.9707" lat="56.9208"><ele>50</ele><time>2026-12-18T10:00:00Z</time></trkpt>
+              <trkpt lon="-0.4599" lat="51.4707"/>
+            </trkseg></trk></gpx>
+        """.trimIndent()
+        val parsedRev = FlightImporter.importAuto(reversedGpx)
+        assertEquals(1, parsedRev.size)
+        assertEquals(2, parsedRev[0].points.size)
+        assertEquals(56.9208, parsedRev[0].points[0].lat, 0.001)
 
         // 3. 3D KML round-trip (verifying altitudeMode absolute + extrude 1)
         val kml = FlightExporter.toKml3D(flight, pts, notes)
@@ -159,18 +194,40 @@ class PassportExportImportAndAssetsTest {
         assertEquals(1, restoredKml.size)
         assertTrue(restoredKml[0].points.size >= 3)
 
-        // 4. GeoJSON round-trip
+        // 4. GeoJSON round-trip (including Point sightings)
         val gj = FlightExporter.toGeoJson(flight, pts, notes)
         val restoredGj = FlightImporter.importAuto(gj)
         assertEquals(1, restoredGj.size)
         assertEquals(3, restoredGj[0].points.size)
+        assertEquals(1, restoredGj[0].notes.size)
 
-        // 5. FAI IGC round-trip
+        // 5. FAI IGC round-trip + overnight UTC midnight rollover & HFDTEDATE header
         val igc = FlightExporter.toIgc(flight, pts)
         val restoredIgc = FlightImporter.importAuto(igc)
         assertEquals(1, restoredIgc.size)
         assertEquals(3, restoredIgc[0].points.size)
         assertEquals(56.92, restoredIgc[0].points[0].lat, 0.02)
+
+        val overnightIgc = """
+            AFLG001FLIGHTLOG
+            HFDTEDATE:181226,01
+            HFGTYGLIDERTYPE:B772
+            HFGIDGLIDERID:OVERNIGHT
+            B2355005655248N02358242EA0220011000
+            B0005005600000N02200000EA0220011000
+        """.trimIndent()
+        val restoredOvernight = FlightImporter.importAuto(overnightIgc)
+        assertEquals(1, restoredOvernight.size)
+        assertEquals("B772", restoredOvernight[0].flight.aircraftCode)
+        assertEquals(600_000L, restoredOvernight[0].flight.endTimeMs!! - restoredOvernight[0].flight.startTimeMs)
+
+        // Unknown aircraft code must NOT be mislabeled Airbus A220-300
+        assertEquals("B772", AircraftCatalog.displayName("B772"))
+        val passportUnknownAc = FlightPassportEngine.compute(listOf(restoredOvernight[0].flight), includeSimulated = true)
+        assertEquals("B772", passportUnknownAc.topAircraft.first().subtitle)
+
+        // Malformed JSON returns empty cleanly without throwing
+        assertTrue(FlightImporter.importAuto("{broken_json").isEmpty())
 
         // 6. CSV & Markdown Dossier
         val csv = FlightExporter.toCsv(pts)

@@ -67,7 +67,7 @@ object FlightCardRenderer {
         }
         val routeSub = buildString {
             if (flight.flightNumber.isNotBlank()) append("${flight.flightNumber} · ")
-            append(AircraftCatalog.findByCode(flight.aircraftCode).name)
+            append(AircraftCatalog.displayName(flight.aircraftCode))
             append(" · ")
             append(FlightFormatUtils.formatDateShort(flight.startTimeMs))
         }
@@ -87,12 +87,23 @@ object FlightCardRenderer {
             color = Color.parseColor("#CBD5E1")
             textSize = 30f
         }
-        canvas.drawText("${flight.originName}  to  ${flight.destName}", 64f, 290f, cityPaint)
+        val cityLine = if (flight.originName.isNotBlank() && flight.destName.isNotBlank()) {
+            "${flight.originName}  to  ${flight.destName}"
+        } else {
+            flight.title
+        }
+        canvas.drawText(cityLine, 64f, 290f, cityPaint)
 
         // World Map / Planet Globe Window
         val mapRect = RectF(64f, 330f, width - 64f, 870f)
         val mapBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#061321") }
         canvas.drawRoundRect(mapRect, 28f, 28f, mapBgPaint)
+
+        val clipPath = Path().apply { addRoundRect(mapRect, 28f, 28f, Path.Direction.CW) }
+        canvas.save()
+        canvas.clipPath(clipPath)
+        drawMapInsideCard(canvas, mapRect, flight, points, countries)
+        canvas.restore()
 
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#1D3B56")
@@ -100,11 +111,6 @@ object FlightCardRenderer {
             strokeWidth = 3f
         }
         canvas.drawRoundRect(mapRect, 28f, 28f, borderPaint)
-
-        canvas.save()
-        canvas.clipRect(mapRect)
-        drawMapInsideCard(canvas, mapRect, flight, points, countries)
-        canvas.restore()
 
         // 6 Telemetry Metric Cards
         val distM = maxOf(flight.distanceFlownM, flight.greatCircleDistanceM)

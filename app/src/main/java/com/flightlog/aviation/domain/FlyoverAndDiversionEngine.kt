@@ -22,12 +22,19 @@ data class FlyoverSummary(
 object FlyoverAndDiversionEngine {
 
     fun resolveCountry(lat: Double, lon: Double, countries: List<CountryPolygon>): Pair<String, String> {
+        var bestMatch: CountryPolygon? = null
+        var bestArea = Double.MAX_VALUE
         for (c in countries) {
             if (AviationGeoMath.pointInCountry(lat, lon, c)) {
-                return c.name to c.iso2
+                // Prefer smaller enclosing bounding box so enclaves (e.g. Lesotho inside South Africa) resolve accurately
+                val area = (c.maxLat - c.minLat).toDouble() * (c.maxLon - c.minLon).toDouble()
+                if (area < bestArea) {
+                    bestArea = area
+                    bestMatch = c
+                }
             }
         }
-        return "International Waters" to "INT"
+        return bestMatch?.let { it.name to it.iso2 } ?: ("International Waters" to "INT")
     }
 
     fun findNearbyCities(
@@ -39,9 +46,9 @@ object FlyoverAndDiversionEngine {
         maxRadiusKm: Double = 450.0
     ): List<NearbyFeature> {
         val candidates = ArrayList<NearbyFeature>()
+        val maxLatDelta = (maxRadiusKm / 111.0) + 1.5
         for (city in cities) {
-            // Fast bounding pre-filter (~5 deg lat)
-            if (abs(city.lat - lat) > 6.0) continue
+            if (abs(city.lat - lat) > maxLatDelta) continue
             val distKm = AviationGeoMath.distanceKm(lat, lon, city.lat, city.lon)
             if (distKm <= maxRadiusKm) {
                 val brg = AviationGeoMath.initialBearingDeg(lat, lon, city.lat, city.lon)
@@ -101,13 +108,13 @@ object FlyoverAndDiversionEngine {
                 )
             )
         }
-        if (scored.isNotEmpty()) {
+        if (scored.size >= maxResults) {
             return scored.sortedBy { it.distanceKm }.take(maxResults)
         }
-        // Fallback for mid-ocean ETOPS (>18 deg lat away): search all tier-1 hubs globally
+        // Fallback for mid-ocean & polar ETOPS: search all tier 1-2 hubs globally so we always return maxResults nearest
         return airports
             .asSequence()
-            .filter { it.tier == 1 }
+            .filter { it.tier <= 2 }
             .map { ap ->
                 val distM = AviationGeoMath.distanceMeters(lat, lon, ap.lat, ap.lon)
                 val distKm = distM / 1000.0
