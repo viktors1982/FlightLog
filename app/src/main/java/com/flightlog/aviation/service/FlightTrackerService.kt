@@ -67,6 +67,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.atan2
@@ -110,6 +112,14 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
     private var latestPitchDeg = 0f
     private var latestRollDeg = 0f
     private val isStopping = AtomicBoolean(false)
+    private val sessionMutex = Mutex()
+    @Volatile
+    private var latestStartId = -1
+    @Volatile
+    private var latestSessionStartId = -1
+    @Volatile
+    private var lastPersistedFixEpochMs = 0L
+    private var gnssRegistered = false
     private var speedSumMps = 0.0
     private var speedSampleCount = 0
     private var simElapsedMs = 0L
@@ -181,12 +191,14 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
+        latestStartId = startId
         // On START_STICKY process-death restart (intent == null), always recover the active flight
         val action = intent?.action ?: ACTION_RESUME_RECOVERY
 
         when (action) {
             ACTION_START_LIVE, ACTION_START_SIM -> {
                 val simulate = action == ACTION_START_SIM
+                latestSessionStartId = startId
                 if (!promoteForeground(getString(R.string.notif_flight_starting), useLocationType = !simulate)) {
                     return START_NOT_STICKY
                 }
@@ -200,27 +212,32 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
                 val simSpeed = intent?.getIntExtra(EXTRA_SIM_SPEED, 15) ?: 15
 
                 lifecycleScope.launch {
-                    startFlightSession(
-                        originIata = originIata,
-                        destIata = destIata,
-                        flightNumber = flightNumber,
-                        airline = airline,
-                        aircraftCode = aircraftCode,
-                        seatNumber = seat,
-                        cabinClass = runCatching { CabinClass.valueOf(cabinClassName) }.getOrDefault(CabinClass.ECONOMY),
-                        simulate = simulate,
-                        simSpeed = simSpeed
-                    )
+                    sessionMutex.withLock {
+                        startFlightSession(
+                            originIata = originIata,
+                            destIata = destIata,
+                            flightNumber = flightNumber,
+                            airline = airline,
+                            aircraftCode = aircraftCode,
+                            seatNumber = seat,
+                            cabinClass = runCatching { CabinClass.valueOf(cabinClassName) }.getOrDefault(CabinClass.ECONOMY),
+                            simulate = simulate,
+                            simSpeed = simSpeed
+                        )
+                    }
                 }
             }
 
             ACTION_RESUME_RECOVERY -> {
+                latestSessionStartId = startId
                 val preferLocation = intent?.getBooleanExtra(EXTRA_PREFER_LOCATION, true) ?: true
                 if (!promoteForeground(getString(R.string.notif_flight_resuming), useLocationType = preferLocation)) {
                     return START_NOT_STICKY
                 }
                 lifecycleScope.launch {
-                    resumeActiveFlightFromDb()
+                    sessionMutex.withLock {
+                        resumeActiveFlightFromDb(triggerStartId = startId)
+                    }
                 }
             }
 
@@ -246,6 +263,25 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
         return START_STICKY
     }
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            super.onTimeout(startId, fgsType)
+        }
+        dataSyncTimedOut = true
+        val flight = activeFlight
+        stopSensorsAndTicker()
+        activeFlight = null
+        FlightWatchdogWorker.cancel(this)
+        LiveFlightTelemetryBus.update {
+            it.copy(isRecording = false, isPaused = false, positionSource = PositionSource.NONE)
+        }
+        if (flight != null) {
+            postTapToResumeNotification(this, flight)
+        }
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf(startId)
+    }
+
     private fun promoteForeground(contentText: String, useLocationType: Boolean = true): Boolean {
         val notif = buildNotification(contentText)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -268,12 +304,12 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
                 ServiceCompat.startForeground(this, NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
                 true
             } catch (_: SecurityException) {
-                stopSelf()
+                if (activeFlight == null) stopSelf()
                 false
             } catch (_: IllegalStateException) {
                 // Android 12-16 ForegroundServiceStartNotAllowedException (e.g. DATA_SYNC from BOOT_COMPLETED on Android 15+);
                 // stop cleanly without crashing — FlightLogViewModel recovers the active flight when opened in foreground.
-                stopSelf()
+                if (activeFlight == null) stopSelf()
                 false
             }
         } else {
@@ -281,10 +317,10 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
                 startForeground(NOTIF_ID, notif)
                 true
             } catch (_: SecurityException) {
-                stopSelf()
+                if (activeFlight == null) stopSelf()
                 false
             } catch (_: IllegalStateException) {
-                stopSelf()
+                if (activeFlight == null) stopSelf()
                 false
             }
         }
@@ -314,6 +350,8 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
         isSimulated = simulate
         isPaused = false
         isStopping.set(false)
+        dataSyncTimedOut = false
+        cancelTapToResumeNotification(this)
         simSpeedMultiplier = simSpeed.coerceIn(1, 120)
         simProgress = 0.0
         simElapsedMs = 0L
@@ -329,6 +367,7 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
         cumulativeCosmicMicroSv = 0.0
         pointCount = 0
         lastFixEpochMs = 0L
+        lastPersistedFixEpochMs = 0L
         lastSampledEpochMs = System.currentTimeMillis()
         lastDbPersistMs = 0L
         lastSpatialRefreshMs = 0L
@@ -397,18 +436,26 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
         refreshWidget()
     }
 
-    private suspend fun resumeActiveFlightFromDb() {
+    private suspend fun resumeActiveFlightFromDb(triggerStartId: Int) {
         if (isStopping.get()) return
         app.worldRepository.ensureLoaded()
         val existing = app.flightRepository.getActiveFlight()
         if (existing == null) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            if (latestSessionStartId == triggerStartId) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                if (latestStartId >= 0) stopSelf(latestStartId) else stopSelf()
+            }
             return
         }
+        dataSyncTimedOut = false
+        cancelTapToResumeNotification(this)
         if (activeFlight?.id == existing.id && !isStopping.get() && tickJob?.isActive == true) {
+            if (!isSimulated && !gnssRegistered) {
+                startGnssListening()
+            }
             return
         }
+        stopSensorsAndTicker()
         activeFlight = existing
         originAirport = app.worldRepository.findAirportByIata(existing.originIata)
         destinationAirport = app.worldRepository.findAirportByIata(existing.destIata)
@@ -426,6 +473,21 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
         lastFixEpochMs = 0L
         lastDbPersistMs = 0L
         lastSpatialRefreshMs = 0L
+        lastPersistedFixEpochMs = 0L
+        lastAccelPublishMs = 0L
+        lastPublishedTurbLevel = TurbulenceLevel.SMOOTH
+        lastLandingScore = existing.landingScore
+
+        pointFilter.reset()
+        barometerEngine.reset()
+        turbulenceEngine.reset()
+        turbulenceEngine.restoreState(
+            minG = existing.minTurbulenceG,
+            maxG = existing.maxTurbulenceG,
+            peakTakeoffG = existing.peakTakeoffG,
+            peakLandingG = existing.peakLandingG,
+            landingScore = existing.landingScore
+        )
 
         val existingPts = app.flightRepository.getPointsForFlight(existing.id)
         pointCount = existingPts.size
@@ -446,14 +508,17 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
                 it.phase == FlightPhase.DESCENT || it.phase == FlightPhase.APPROACH
         }
         phaseClassifier.restoreState(lastPt?.phase ?: FlightPhase.PARKED, wasAirborne)
-        if (isSimulated && existing.greatCircleDistanceM > 1000.0) {
-            val aircraft = AircraftCatalog.findByCode(existing.aircraftCode)
-            val totalDistM = existing.greatCircleDistanceM.coerceAtLeast(10_000.0)
-            val nominalSec = totalDistM / (aircraft.cruiseSpeedKts / AviationGeoMath.KTS_PER_MPS)
-            simProgress = (existing.distanceFlownM / existing.greatCircleDistanceM).coerceIn(0.0, 0.98)
-            simElapsedMs = (simProgress * nominalSec * 1000.0).toLong()
-            simTakeoffSampled = simProgress > 0.04
-            simTouchdownSampled = simProgress > 0.99
+        val aircraft = AircraftCatalog.findByCode(existing.aircraftCode)
+        if (isSimulated) {
+            val simRec = FlightSimulatorEngine.estimateRecoveryState(
+                distanceFlownM = existing.distanceFlownM,
+                greatCircleDistanceM = existing.greatCircleDistanceM,
+                aircraft = aircraft
+            )
+            simProgress = simRec.progress
+            simElapsedMs = simRec.elapsedMs
+            simTakeoffSampled = simRec.takeoffSampled
+            simTouchdownSampled = simRec.touchdownSampled
         } else {
             simProgress = 0.0
             simElapsedMs = 0L
@@ -467,6 +532,31 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
         } else {
             (nowMs - existing.startTimeMs).coerceAtLeast(0L)
         }
+        val restoredAltM = lastPt?.altitudeM ?: 0.0
+        val restoredSpeedMps = lastPt?.speedMps ?: 0f
+        val restoredProgress = FlightProgressEngine.computeProgress(
+            origin = originAirport,
+            destination = destinationAirport,
+            currentLat = lat,
+            currentLon = lon,
+            altitudeFt = restoredAltM * AviationGeoMath.FEET_PER_METER,
+            groundSpeedMps = restoredSpeedMps,
+            nowEpochMs = nowMs,
+            fallbackCruiseKts = aircraft.cruiseSpeedKts,
+            accumulatedTrackM = accumulatedDistanceM
+        )
+        val restoredDistRemainingM = if (originAirport != null && destinationAirport != null) {
+            restoredProgress.distanceRemainingM
+        } else {
+            (existing.greatCircleDistanceM - accumulatedDistanceM).coerceAtLeast(0.0)
+        }
+        val restoredProgFrac = if (originAirport != null && destinationAirport != null) {
+            restoredProgress.progressFraction
+        } else if (existing.greatCircleDistanceM > 1000.0) {
+            (accumulatedDistanceM / existing.greatCircleDistanceM).toFloat().coerceIn(0f, 1f)
+        } else {
+            0f
+        }
 
         LiveFlightTelemetryBus.set(
             LiveFlightTelemetry(
@@ -478,15 +568,30 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
                 originAirport = originAirport,
                 destinationAirport = destinationAirport,
                 cabinClass = existing.cabinClass,
+                positionSource = if (isSimulated) PositionSource.SIMULATED else PositionSource.NONE,
                 hasBarometerSensor = hasBaro || isSimulated,
                 lat = lat,
                 lon = lon,
-                hasValidFix = lastPt != null,
-                altitudeM = lastPt?.altitudeM ?: 0.0,
+                hasValidFix = lastPt != null || isSimulated,
+                altitudeM = restoredAltM,
+                groundSpeedMps = restoredSpeedMps,
+                trueTrackDeg = lastPt?.bearingDeg ?: 0f,
+                cabinPressureHpa = lastPt?.cabinPressureHpa,
+                cabinAltitudeM = lastPt?.cabinAltitudeM,
                 flightPhase = lastPt?.phase ?: FlightPhase.PARKED,
                 distanceFlownM = accumulatedDistanceM,
+                distanceRemainingM = restoredDistRemainingM,
                 totalRouteDistanceM = existing.greatCircleDistanceM,
+                progressFraction = restoredProgFrac,
                 elapsedMs = restoredElapsedMs,
+                etaEpochMs = restoredProgress.etaEpochMs,
+                eteSeconds = restoredProgress.eteSeconds,
+                minVerticalG = if (existing.minTurbulenceG in 0.1f..1.0f) existing.minTurbulenceG else 1.0f,
+                maxVerticalG = if (existing.maxTurbulenceG in 1.0f..3.5f) existing.maxTurbulenceG else 1.0f,
+                peakTakeoffG = existing.peakTakeoffG,
+                peakLandingG = existing.peakLandingG,
+                landingScore = existing.landingScore,
+                cumulativeCosmicDoseMicroSv = cumulativeCosmicMicroSv,
                 co2KgIcao = existing.co2KgIcao,
                 co2eKgRfi = existing.co2eKgRfi,
                 liveTrackPoints = liveTrackCoords.toList(),
@@ -504,6 +609,7 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
         startTickerLoop()
         FlightWatchdogWorker.schedule(this)
         updateNotification()
+        refreshWidget()
     }
 
     @SuppressLint("MissingPermission")
@@ -521,6 +627,7 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
                 @Suppress("DEPRECATION")
                 lm.registerGnssStatusCallback(gnssCallback, Handler(Looper.getMainLooper()))
             }
+            gnssRegistered = true
         }
     }
 
@@ -1052,6 +1159,7 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
                 prevPersist?.join()
                 if (isStopping.get() || activeFlight?.id != flight.id) return@launch
                 app.flightRepository.insertPoint(pt)
+                lastPersistedFixEpochMs = nowMs
                 val updated = flight.copy(
                     distanceFlownM = maxOf(accumulatedDistanceM, snap.distanceFlownM),
                     maxAltitudeM = maxAltitudeM,
@@ -1089,83 +1197,95 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
         // Atomic re-entrancy guard: prevents duplicate final point / double Room update
         // if simulator finishes simultaneously with user tapping Stop.
         if (!isStopping.compareAndSet(false, true)) return
-        stopSensorsAndTicker()
-        // Wait for any in-flight 3-second DB persist to finish so it can never resurrect isActive=true
-        persistJob?.join()
-        persistJob = null
+        try {
+            sessionMutex.withLock {
+                val stoppingSessionStartId = latestSessionStartId
+                stopSensorsAndTicker()
+                // Wait for any in-flight 3-second DB persist to finish so it can never resurrect isActive=true
+                persistJob?.join()
+                persistJob = null
 
-        val flight = activeFlight
-        activeFlight = null
-        val snap = LiveFlightTelemetryBus.telemetry.value
-        val now = System.currentTimeMillis()
-        if (flight != null) {
-            if (snap.hasValidFix) {
-                pointCount++
-                app.flightRepository.insertPoint(
-                    FlightPointEntity(
-                        flightId = flight.id,
-                        timestampMs = now,
-                        lat = snap.lat,
-                        lon = snap.lon,
-                        altitudeM = snap.altitudeM,
-                        speedMps = snap.groundSpeedMps,
-                        bearingDeg = snap.trueTrackDeg,
-                        verticalSpeedMps = snap.verticalSpeedMps,
-                        accuracyM = snap.accuracyM,
-                        cabinPressureHpa = snap.cabinPressureHpa,
-                        cabinAltitudeM = snap.cabinAltitudeM,
-                        verticalG = snap.currentVerticalG,
-                        phase = snap.flightPhase,
-                        isEstimated = snap.positionSource == PositionSource.DEAD_RECKONING
+                val flight = activeFlight
+                activeFlight = null
+                val snap = LiveFlightTelemetryBus.telemetry.value
+                val now = System.currentTimeMillis()
+                if (flight != null) {
+                    if (snap.hasValidFix && lastPersistedFixEpochMs != snap.lastUpdatedMs) {
+                        app.flightRepository.insertPoint(
+                            FlightPointEntity(
+                                flightId = flight.id,
+                                timestampMs = now,
+                                lat = snap.lat,
+                                lon = snap.lon,
+                                altitudeM = snap.altitudeM,
+                                speedMps = snap.groundSpeedMps,
+                                bearingDeg = snap.trueTrackDeg,
+                                verticalSpeedMps = snap.verticalSpeedMps,
+                                accuracyM = snap.accuracyM,
+                                cabinPressureHpa = snap.cabinPressureHpa,
+                                cabinAltitudeM = snap.cabinAltitudeM,
+                                verticalG = snap.currentVerticalG,
+                                phase = snap.flightPhase,
+                                isEstimated = snap.positionSource == PositionSource.DEAD_RECKONING
+                            )
+                        )
+                    }
+                    val authoritativePointCount = app.flightRepository.getPointCount(flight.id)
+                    pointCount = authoritativePointCount
+                    val effectiveEndMs = if (isSimulated && simElapsedMs > 60_000L) {
+                        flight.startTimeMs + simElapsedMs
+                    } else {
+                        now
+                    }
+                    val durSec = ((effectiveEndMs - flight.startTimeMs) / 1000.0).coerceAtLeast(1.0)
+                    val finalDistM = maxOf(accumulatedDistanceM, snap.distanceFlownM)
+                    val computedAvgSpeed = if (speedSampleCount > 0) {
+                        (speedSumMps / speedSampleCount).toFloat()
+                    } else {
+                        (finalDistM / durSec).toFloat().coerceAtMost(380f)
+                    }
+                    val finished = flight.copy(
+                        endTimeMs = effectiveEndMs,
+                        distanceFlownM = finalDistM,
+                        maxAltitudeM = maxAltitudeM,
+                        maxSpeedMps = maxSpeedMps,
+                        avgSpeedMps = computedAvgSpeed,
+                        maxCabinAltitudeM = maxCabinAltM,
+                        minCabinPressureHpa = minCabinPressureHpa,
+                        maxTurbulenceG = snap.maxVerticalG,
+                        minTurbulenceG = snap.minVerticalG,
+                        peakTakeoffG = snap.peakTakeoffG,
+                        peakLandingG = snap.peakLandingG,
+                        landingScore = snap.landingScore,
+                        cosmicDoseMicroSv = cumulativeCosmicMicroSv,
+                        co2KgIcao = snap.co2KgIcao,
+                        co2eKgRfi = snap.co2eKgRfi,
+                        isActive = false,
+                        pointCount = authoritativePointCount
                     )
-                )
+                    app.flightRepository.updateFlight(finished)
+                }
+                app.settingsRepository.setActiveFlightId(-1L)
+                FlightWatchdogWorker.cancel(this)
+                cancelTapToResumeNotification(this)
+                LiveFlightTelemetryBus.update {
+                    it.copy(isRecording = false, isPaused = false, activeFlightId = null, positionSource = PositionSource.NONE)
+                }
+                refreshWidget()
+                if (latestSessionStartId == stoppingSessionStartId) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    if (latestStartId >= 0) stopSelf(latestStartId) else stopSelf()
+                }
             }
-            val effectiveEndMs = if (isSimulated && simElapsedMs > 60_000L) {
-                flight.startTimeMs + simElapsedMs
-            } else {
-                now
-            }
-            val durSec = ((effectiveEndMs - flight.startTimeMs) / 1000.0).coerceAtLeast(1.0)
-            val finalDistM = maxOf(accumulatedDistanceM, snap.distanceFlownM)
-            val computedAvgSpeed = if (speedSampleCount > 0) {
-                (speedSumMps / speedSampleCount).toFloat()
-            } else {
-                (finalDistM / durSec).toFloat().coerceAtMost(380f)
-            }
-            val finished = flight.copy(
-                endTimeMs = effectiveEndMs,
-                distanceFlownM = finalDistM,
-                maxAltitudeM = maxAltitudeM,
-                maxSpeedMps = maxSpeedMps,
-                avgSpeedMps = computedAvgSpeed,
-                maxCabinAltitudeM = maxCabinAltM,
-                minCabinPressureHpa = minCabinPressureHpa,
-                maxTurbulenceG = snap.maxVerticalG,
-                minTurbulenceG = snap.minVerticalG,
-                peakTakeoffG = snap.peakTakeoffG,
-                peakLandingG = snap.peakLandingG,
-                landingScore = snap.landingScore,
-                cosmicDoseMicroSv = cumulativeCosmicMicroSv,
-                co2KgIcao = snap.co2KgIcao,
-                co2eKgRfi = snap.co2eKgRfi,
-                isActive = false,
-                pointCount = pointCount
-            )
-            app.flightRepository.updateFlight(finished)
+        } finally {
+            isStopping.set(false)
         }
-        app.settingsRepository.setActiveFlightId(-1L)
-        FlightWatchdogWorker.cancel(this)
-        LiveFlightTelemetryBus.update {
-            it.copy(isRecording = false, isPaused = false, activeFlightId = null, positionSource = PositionSource.NONE)
-        }
-        refreshWidget()
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
     }
 
     private fun stopSensorsAndTicker() {
         tickJob?.cancel()
         tickJob = null
+        gnssRegistered = false
         runCatching { locationManager?.removeUpdates(this) }
         runCatching { locationManager?.unregisterGnssStatusCallback(gnssCallback) }
         runCatching { sensorManager?.unregisterListener(this) }
@@ -1244,6 +1364,10 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
     companion object {
         private const val CHANNEL_ID = "flightlog_live_tracking"
         private const val NOTIF_ID = 4101
+        private const val NOTIF_ID_RESUME = 4102
+
+        @Volatile
+        private var dataSyncTimedOut = false
 
         const val ACTION_START_LIVE = "com.flightlog.aviation.ACTION_START_LIVE"
         const val ACTION_START_SIM = "com.flightlog.aviation.ACTION_START_SIM"
@@ -1312,6 +1436,82 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
                 putExtra(EXTRA_PREFER_LOCATION, preferLocation)
             }
             runCatching { ContextCompat.startForegroundService(context, i) }
+        }
+
+        /**
+         * Android 11–16 safe background recovery entrypoint for BootCompletedReceiver & FlightWatchdogWorker.
+         * Pre-evaluates OS FGS eligibility before calling startForegroundService() so Android 15+
+         * BOOT_COMPLETED without ACCESS_BACKGROUND_LOCATION never triggers ForegroundServiceDidNotStartInTimeException.
+         */
+        fun attemptBackgroundRecovery(
+            context: Context,
+            activeFlight: FlightEntity,
+            isBootOrPackageRestart: Boolean
+        ) {
+            val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            val hasBg = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED
+            } else {
+                true
+            }
+            when (
+                BackgroundFgsRecoveryPolicy.decide(
+                    sdkInt = Build.VERSION.SDK_INT,
+                    hasFineOrCoarseLocation = hasFine || hasCoarse,
+                    hasBackgroundLocation = hasBg,
+                    isBootOrPackageRestart = isBootOrPackageRestart,
+                    dataSyncTimedOut = dataSyncTimedOut
+                )
+            ) {
+                BackgroundRecoveryAction.START_LOCATION_FGS -> resumeRecovery(context, preferLocation = true)
+                BackgroundRecoveryAction.START_DATA_SYNC_FGS -> resumeRecovery(context, preferLocation = false)
+                BackgroundRecoveryAction.DEFER_TO_FOREGROUND -> postTapToResumeNotification(context, activeFlight)
+            }
+        }
+
+        fun postTapToResumeNotification(context: Context, flight: FlightEntity) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val hasNotif = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+                if (!hasNotif) return
+            }
+            val nm = context.getSystemService(NotificationManager::class.java) ?: return
+            if (nm.getNotificationChannel(CHANNEL_ID) == null) {
+                val ch = NotificationChannel(
+                    CHANNEL_ID,
+                    context.getString(R.string.notif_channel_tracking_name),
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    description = context.getString(R.string.notif_channel_tracking_desc)
+                    setShowBadge(false)
+                }
+                nm.createNotificationChannel(ch)
+            }
+            val openIntent = PendingIntent.getActivity(
+                context,
+                2,
+                Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val title = if (flight.originIata.isNotBlank() && flight.destIata.isNotBlank()) {
+                "${flight.originIata} → ${flight.destIata}"
+            } else {
+                context.getString(R.string.app_name)
+            }
+            val notif = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_flightlog)
+                .setContentTitle(title)
+                .setContentText(context.getString(R.string.notif_flight_tap_to_resume))
+                .setAutoCancel(true)
+                .setContentIntent(openIntent)
+                .build()
+            runCatching { nm.notify(NOTIF_ID_RESUME, notif) }
+        }
+
+        private fun cancelTapToResumeNotification(context: Context) {
+            runCatching {
+                context.getSystemService(NotificationManager::class.java)?.cancel(NOTIF_ID_RESUME)
+            }
         }
 
         fun stop(context: Context) {

@@ -41,6 +41,8 @@ class FlightLogRepository(
     suspend fun getPointsForFlight(flightId: Long): List<FlightPointEntity> =
         flightDao.getPointsForFlight(flightId)
 
+    suspend fun getPointCount(flightId: Long): Int = flightDao.getPointCount(flightId)
+
     suspend fun getNotesForFlight(flightId: Long): List<FlightNoteEntity> =
         noteDao.getNotesForFlight(flightId)
 

@@ -45,6 +45,7 @@ object FlyoverAndDiversionEngine {
         maxResults: Int = 5,
         maxRadiusKm: Double = 450.0
     ): List<NearbyFeature> {
+        if (maxResults <= 0) return emptyList()
         val candidates = ArrayList<NearbyFeature>()
         val maxLatDelta = (maxRadiusKm / 111.0) + 1.5
         for (city in cities) {
@@ -100,15 +101,19 @@ object FlyoverAndDiversionEngine {
             val brg = AviationGeoMath.initialBearingDeg(lat, lon, ap.lat, ap.lon)
             val mins = ((distNm / diversionSpeedKts) * 60.0).roundToInt().coerceAtLeast(1)
             val fieldElevM = ap.elevationFt / AviationGeoMath.FEET_PER_METER
-            val heightAboveAirportM = (altitudeM - fieldElevM).coerceAtLeast(0.0)
-            val glideRangeKm = (heightAboveAirportM * safeGlideRatio) / 1000.0
+            val heightAboveAirportM = altitudeM - fieldElevM
+            val glideRangeKm = if (heightAboveAirportM > 0.0) {
+                (heightAboveAirportM * safeGlideRatio) / 1000.0
+            } else {
+                0.0
+            }
             return DiversionAirport(
                 airport = ap,
                 distanceNm = distNm,
                 distanceKm = distKm,
                 bearingDeg = brg,
                 estimatedMinutes = mins,
-                withinGlideRange = distKm <= glideRangeKm
+                withinGlideRange = heightAboveAirportM >= 0.0 && distKm <= glideRangeKm
             )
         }
 

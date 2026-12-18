@@ -124,6 +124,18 @@ class PassportExportImportAndAssetsTest {
         ).first()
         assertFalse("Aircraft below LPB field elevation must NOT report withinGlideRange", lpbDiv.withinGlideRange)
 
+        // Even at zero horizontal distance directly over LPB, altitude below field elevation is NOT within glide range
+        val lpbZeroDistBelow = FlyoverAndDiversionEngine.findNearestDiversionAirports(
+            lat = lpb.lat,
+            lon = lpb.lon,
+            altitudeM = 3_500.0,
+            groundSpeedMps = 200f,
+            glideRatio = 17.5,
+            airports = listOf(lpb),
+            maxResults = 1
+        ).first()
+        assertFalse("Zero-distance aircraft below field elevation must NOT report withinGlideRange", lpbZeroDistBelow.withinGlideRange)
+
         val den = byIata["DEN"]!!
         // At 5,000 m MSL, height above DEN (1,655 m) is ~3,345 m -> AGL glide range ~58.5 km (vs ~87.5 km MSL).
         val pos65KmDen = AviationGeoMath.destinationPoint(den.lat, den.lon, 0.0, 65_000.0)
@@ -152,6 +164,8 @@ class PassportExportImportAndAssetsTest {
 
         // 4. Boundary edge case: maxResults = 0 returns empty cleanly
         assertTrue(FlyoverAndDiversionEngine.findNearestDiversionAirports(56.9, 24.0, 10_000.0, 230f, 17.5, bundledAirports, maxResults = 0).isEmpty())
+        val bundledCities = File(dir, "world_cities.tsv").inputStream().use { WorldGeoAssetParser.parseCitiesTsv(it) }
+        assertTrue(FlyoverAndDiversionEngine.findNearbyCities(56.9, 24.0, 0.0, bundledCities, maxResults = 0).isEmpty())
     }
 
     @Test

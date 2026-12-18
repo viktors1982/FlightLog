@@ -22,7 +22,11 @@ class FlightWatchdogWorker(
             cancel(applicationContext)
         } else if (!active.isSimulated && !LiveFlightTelemetryBus.telemetry.value.isRecording) {
             // Attempt crash recovery if service was killed while a live flight was active
-            FlightTrackerService.resumeRecovery(applicationContext, preferLocation = true)
+            FlightTrackerService.attemptBackgroundRecovery(
+                context = applicationContext,
+                activeFlight = active,
+                isBootOrPackageRestart = false
+            )
         }
         return Result.success()
     }

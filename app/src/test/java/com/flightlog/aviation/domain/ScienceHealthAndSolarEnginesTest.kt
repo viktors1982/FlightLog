@@ -139,5 +139,13 @@ class ScienceHealthAndSolarEnginesTest {
         // subsolar midday must be near -85 deg (unshaded daylight) and antisolar midnight near +85 deg (shaded night).
         assertTrue("Tiny-positive equinox midday terminator must approach -85 deg, got ${posMiddayPt.lat}", posMiddayPt.lat < -80.0)
         assertTrue("Tiny-positive equinox midnight terminator must approach +85 deg, got ${posMidnightPt.lat}", posMidnightPt.lat > 80.0)
+
+        // Non-divisor stepDeg (e.g. 7) and clamped stepDeg (0) still span the full [-180, +180] longitude range
+        val oddStepCurve = SolarTerminatorEngine.terminatorCurve(autumnalNegMs, stepDeg = 7)
+        assertEquals(-180.0, oddStepCurve.first().lon, 0.001)
+        assertEquals(180.0, oddStepCurve.last().lon, 0.001)
+        val clampedStepCurve = SolarTerminatorEngine.terminatorCurve(autumnalNegMs, stepDeg = 0)
+        assertEquals(-180.0, clampedStepCurve.first().lon, 0.001)
+        assertEquals(180.0, clampedStepCurve.last().lon, 0.001)
     }
 }

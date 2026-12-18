@@ -51,6 +51,8 @@ object FlightCardRenderer {
         }
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
 
+        val contentWidth = width - 128f
+
         // Header branding
         val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#38BDF8")
@@ -58,9 +60,7 @@ object FlightCardRenderer {
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
             letterSpacing = 0.14f
         }
-        canvas.drawText("FLIGHTLOG // AVIATION DOSSIER", 64f, 88f, brandPaint)
-
-        val contentWidth = width - 128f
+        drawFittedText(canvas, "FLIGHTLOG // AVIATION DOSSIER", 64f, 88f, contentWidth, brandPaint, minTextSize = 24f)
 
         val datePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#94A3B8")
@@ -171,6 +171,57 @@ object FlightCardRenderer {
         return file
     }
 
+    internal data class FittedText(val text: String, val textSize: Float)
+
+    internal fun fitTextToWidth(
+        text: String,
+        maxWidth: Float,
+        baseTextSize: Float,
+        minTextSize: Float,
+        measureWidth: (String, Float) -> Float,
+        breakPrefixCount: ((String, Float, Float) -> Int)? = null
+    ): FittedText {
+        if (text.isEmpty() || maxWidth <= 0f) return FittedText("", baseTextSize)
+        val floorSize = minTextSize.coerceAtMost(baseTextSize)
+        var size = baseTextSize
+        val initialWidth = measureWidth(text, size)
+        if (initialWidth > maxWidth && size > floorSize) {
+            size = (size * (maxWidth / initialWidth) * 0.99f).coerceAtLeast(floorSize)
+            var guard = 0
+            while (measureWidth(text, size) > maxWidth && size > floorSize && guard < 16) {
+                size = (size - 1f).coerceAtLeast(floorSize)
+                guard++
+            }
+        }
+        if (measureWidth(text, size) <= maxWidth) {
+            return FittedText(text, size)
+        }
+        val ellipsis = "…"
+        val avail = (maxWidth - measureWidth(ellipsis, size)).coerceAtLeast(0f)
+        val count = if (breakPrefixCount != null) {
+            breakPrefixCount(text, size, avail)
+        } else {
+            var lo = 0
+            var hi = text.length
+            while (lo < hi) {
+                val mid = (lo + hi + 1) / 2
+                if (measureWidth(text.substring(0, mid), size) <= avail) {
+                    lo = mid
+                } else {
+                    hi = mid - 1
+                }
+            }
+            lo
+        }
+        var end = count.coerceIn(0, text.length)
+        var candidate = if (end > 0) text.substring(0, end).trimEnd() + ellipsis else ellipsis
+        while (end > 0 && measureWidth(candidate, size) > maxWidth) {
+            end--
+            candidate = if (end > 0) text.substring(0, end).trimEnd() + ellipsis else ellipsis
+        }
+        return FittedText(candidate, size)
+    }
+
     private fun drawFittedText(
         canvas: Canvas,
         text: String,
@@ -182,20 +233,23 @@ object FlightCardRenderer {
     ) {
         if (text.isEmpty() || maxWidth <= 0f) return
         val paint = Paint(basePaint)
-        val measured = paint.measureText(text)
-        if (measured > maxWidth) {
-            val floorSize = minTextSize.coerceAtMost(basePaint.textSize)
-            paint.textSize = (paint.textSize * (maxWidth / measured)).coerceAtLeast(floorSize)
-        }
-        val fitted = if (paint.measureText(text) > maxWidth) {
-            val ellipsis = "…"
-            val avail = (maxWidth - paint.measureText(ellipsis)).coerceAtLeast(0f)
-            val count = paint.breakText(text, true, avail, null)
-            if (count > 0) text.substring(0, count).trimEnd() + ellipsis else ellipsis
-        } else {
-            text
-        }
-        canvas.drawText(fitted, x, y, paint)
+        val fitted = fitTextToWidth(
+            text = text,
+            maxWidth = maxWidth,
+            baseTextSize = basePaint.textSize,
+            minTextSize = minTextSize,
+            measureWidth = { s, sz ->
+                paint.textSize = sz
+                paint.measureText(s)
+            },
+            breakPrefixCount = { s, sz, avail ->
+                paint.textSize = sz
+                paint.breakText(s, true, avail, null)
+            }
+        )
+        if (fitted.text.isEmpty()) return
+        paint.textSize = fitted.textSize
+        canvas.drawText(fitted.text, x, y, paint)
     }
 
     private fun drawMapInsideCard(

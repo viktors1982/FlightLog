@@ -47,6 +47,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.flightlog.aviation.ui.FlightLogViewModel
@@ -76,6 +78,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val vm: FlightLogViewModel = viewModel()
+            LifecycleEventEffect(Lifecycle.Event.ON_START) {
+                vm.recoverOrphanedActiveFlightIfNeeded()
+            }
             val loadedSettings by vm.settingsLoaded.collectAsStateWithLifecycle()
 
             val s = loadedSettings

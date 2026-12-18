@@ -48,6 +48,21 @@ class TurbulenceAndLandingEngine {
         touchdownWindowStartMs = 0L
     }
 
+    /** Restores previously persisted flight G-load & landing extrema after process-death recovery */
+    fun restoreState(
+        minG: Float,
+        maxG: Float,
+        peakTakeoffG: Float,
+        peakLandingG: Float,
+        landingScore: Int?
+    ) {
+        this.minG = if (minG in 0.1f..1.0f) minG else 1.0f
+        this.maxG = if (maxG in 1.0f..3.5f) maxG else 1.0f
+        this.peakTakeoffG = peakTakeoffG.coerceAtLeast(0f)
+        this.peakLandingG = peakLandingG.coerceAtLeast(0f)
+        this.landingScore = landingScore
+    }
+
     fun processAccelSample(
         ax: Float,
         ay: Float,

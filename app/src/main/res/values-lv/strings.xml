@@ -16,6 +16,7 @@
     <string name="notif_channel_tracking_desc">Pastāvīgs telemetrijas paziņojums lidojuma laikā lidmašīnas režīmā.</string>
     <string name="notif_flight_starting">Palaiž aviācijas GNSS un salona sensorus…</string>
     <string name="notif_flight_resuming">Atjauno aktīvā lidojuma ierakstu…</string>
+    <string name="notif_flight_tap_to_resume">Aktīvais lidojums apturēts fonā — pieskaries, lai atsāktu ierakstu</string>
 
     <!-- Cockpit -->
     <string name="cockpit_ready_title">GATAVS IZLIDOŠANAI</string>

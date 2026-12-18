@@ -294,7 +294,10 @@ fun PlanetMapScreen(
                         }
                         if (settings.allowOnlineTiles && telemetry.originAirport != null && telemetry.destinationAirport != null) {
                             Spacer(Modifier.height(4.dp))
-                            OutlinedButton(onClick = onPrefetchCorridor) {
+                            OutlinedButton(
+                                onClick = onPrefetchCorridor,
+                                enabled = prefetchStatus == null
+                            ) {
                                 Icon(Icons.Filled.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(stringResource(R.string.btn_prefetch_corridor), style = MaterialTheme.typography.labelSmall)

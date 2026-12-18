@@ -31,12 +31,43 @@ data class SimulatedFlightSample(
     val isFinished: Boolean
 )
 
+data class SimRecoveryState(
+    val progress: Double,
+    val elapsedMs: Long,
+    val takeoffSampled: Boolean,
+    val touchdownSampled: Boolean
+)
+
 /**
  * Physics-driven flight simulator enabling full offline testing of Cockpit PFD, 3D Planet Globe,
  * Day/Night Terminator, Cabin Barometer Pressurization Curve, Turbulence, and Butter Landing Scorer
  * from anywhere on Earth.
  */
 object FlightSimulatorEngine {
+
+    /**
+     * Restores simulated flight progress and proportional elapsed duration from persisted Room distance
+     * after service/process recovery so completed simulated flights preserve realistic total duration.
+     */
+    fun estimateRecoveryState(
+        distanceFlownM: Double,
+        greatCircleDistanceM: Double,
+        aircraft: AircraftProfile
+    ): SimRecoveryState {
+        if (greatCircleDistanceM <= 1_000.0) {
+            return SimRecoveryState(0.0, 0L, takeoffSampled = false, touchdownSampled = false)
+        }
+        val totalDistM = greatCircleDistanceM.coerceAtLeast(10_000.0)
+        val nominalSec = totalDistM / (aircraft.cruiseSpeedKts / AviationGeoMath.KTS_PER_MPS)
+        val progress = (distanceFlownM / greatCircleDistanceM).coerceIn(0.0, 0.98)
+        val elapsedMs = (progress * nominalSec * 1000.0).toLong().coerceAtLeast(0L)
+        return SimRecoveryState(
+            progress = progress,
+            elapsedMs = elapsedMs,
+            takeoffSampled = progress >= 0.03,
+            touchdownSampled = progress >= 0.987
+        )
+    }
 
     val presets: List<SimFlightPreset> = listOf(
         SimFlightPreset("rix_lhr", "RIX → LHR · Riga to London", "RIX", "LHR", "BT651", "A223", 38_000),

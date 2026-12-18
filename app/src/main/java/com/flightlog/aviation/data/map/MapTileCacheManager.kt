@@ -8,6 +8,9 @@ import com.flightlog.aviation.data.model.Airport
 import com.flightlog.aviation.data.model.MapTileSource
 import com.flightlog.aviation.domain.AviationGeoMath
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
@@ -34,6 +37,8 @@ class MapTileCacheManager(context: Context) {
     }
     private val inFlightKeys: MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap())
     private val failedUntilMs = ConcurrentHashMap<String, Long>()
+    private val _cacheVersion = MutableStateFlow(0)
+    val cacheVersion: StateFlow<Int> = _cacheVersion.asStateFlow()
 
     fun isFetchSuppressed(source: MapTileSource, z: Int, x: Int, y: Int): Boolean {
         val key = "${source.name}_${z}_${x}_${y}"
@@ -60,7 +65,8 @@ class MapTileCacheManager(context: Context) {
         z: Int,
         x: Int,
         y: Int,
-        allowNetwork: Boolean
+        allowNetwork: Boolean,
+        forceRetry: Boolean = false
     ): Bitmap? {
         if (source == MapTileSource.OFFLINE_VECTOR) return null
         getCachedBitmap(source, z, x, y)?.let { return it }
@@ -68,7 +74,11 @@ class MapTileCacheManager(context: Context) {
         val template = source.tileUrlTemplate ?: return null
         val key = "${source.name}_${z}_${x}_${y}"
         val now = System.currentTimeMillis()
-        if ((failedUntilMs[key] ?: 0L) > now) return null
+        if (forceRetry) {
+            failedUntilMs.remove(key)
+        } else if ((failedUntilMs[key] ?: 0L) > now) {
+            return null
+        }
         if (!inFlightKeys.add(key)) return null
         return withContext(Dispatchers.IO) {
             try {
@@ -138,11 +148,14 @@ class MapTileCacheManager(context: Context) {
         var done = 0
         var downloaded = 0
         for ((z, x, y) in capped) {
-            if (fetchTileIfAllowed(source, z, x, y, allowNetwork = true) != null) {
+            if (fetchTileIfAllowed(source, z, x, y, allowNetwork = true, forceRetry = true) != null) {
                 downloaded++
             }
             done++
             onProgress(done, capped.size)
+        }
+        if (downloaded > 0) {
+            _cacheVersion.value++
         }
         return downloaded
     }
@@ -154,6 +167,7 @@ class MapTileCacheManager(context: Context) {
         failedUntilMs.clear()
         cacheRoot.deleteRecursively()
         cacheRoot.mkdirs()
+        _cacheVersion.value++
     }
 
     private fun tileFile(source: MapTileSource, z: Int, x: Int, y: Int): File =

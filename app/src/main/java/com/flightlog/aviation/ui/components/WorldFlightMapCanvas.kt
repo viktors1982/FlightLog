@@ -6,6 +6,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableFloatStateOf
@@ -97,6 +98,8 @@ fun WorldFlightMapCanvas(
     var centerLon by remember { mutableDoubleStateOf(aircraftLon ?: 15.0) }
     var zoom by remember { mutableFloatStateOf(if (projectionMode == MapProjectionMode.PLANET_GLOBE_3D) 1.05f else 1.8f) }
     var tileTrigger by remember { mutableIntStateOf(0) }
+    val cacheVersionState = tileCacheManager?.cacheVersion?.collectAsState()
+    val cacheVersion = cacheVersionState?.value ?: 0
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current.density
 
@@ -193,9 +196,11 @@ fun WorldFlightMapCanvas(
     }
 
     Canvas(modifier = gestureModifier) {
-        // Trigger recomposition when newly fetched online tiles arrive
+        // Trigger recomposition when newly fetched, prefetched, or cleared tiles change
         @Suppress("UNUSED_EXPRESSION")
         tileTrigger
+        @Suppress("UNUSED_EXPRESSION")
+        cacheVersion
 
         if (projectionMode == MapProjectionMode.PLANET_GLOBE_3D) {
             draw3DPlanetGlobe(

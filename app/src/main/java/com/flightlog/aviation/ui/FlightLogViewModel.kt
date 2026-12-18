@@ -42,6 +42,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 sealed interface FlightUiEvent {
     data class ShowMessage(val message: String) : FlightUiEvent
@@ -81,23 +82,41 @@ class FlightLogViewModel(application: Application) : AndroidViewModel(applicatio
     private val _events = MutableSharedFlow<FlightUiEvent>(extraBufferCapacity = 16)
     val events = _events.asSharedFlow()
 
+    private val recoveryCheckInFlight = AtomicBoolean(false)
+
     val tileCacheManager get() = app.tileCacheManager
 
     init {
         viewModelScope.launch {
-            recoverOrphanedActiveFlightIfNeeded()
+            recoverOrphanedActiveFlightIfNeededInternal()
             app.worldRepository.ensureLoaded()
             refreshCacheSize()
         }
     }
 
-    private suspend fun recoverOrphanedActiveFlightIfNeeded() {
+    /**
+     * Foreground orphan recovery: called on ViewModel init AND whenever MainActivity returns to ON_START
+     * so an active flight paused by OS background FGS restrictions (e.g. Android 15+ BOOT_COMPLETED or
+     * DATA_SYNC onTimeout) resumes immediately in foreground.
+     */
+    fun recoverOrphanedActiveFlightIfNeeded() {
+        viewModelScope.launch {
+            recoverOrphanedActiveFlightIfNeededInternal()
+        }
+    }
+
+    private suspend fun recoverOrphanedActiveFlightIfNeededInternal() {
         if (LiveFlightTelemetryBus.telemetry.value.isRecording) return
-        val active = withContext(Dispatchers.IO) {
-            app.flightRepository.getActiveFlight()
-        } ?: return
-        if (LiveFlightTelemetryBus.telemetry.value.isRecording) return
-        FlightTrackerService.resumeRecovery(app, preferLocation = !active.isSimulated)
+        if (!recoveryCheckInFlight.compareAndSet(false, true)) return
+        try {
+            val active = withContext(Dispatchers.IO) {
+                app.flightRepository.getActiveFlight()
+            } ?: return
+            if (LiveFlightTelemetryBus.telemetry.value.isRecording) return
+            FlightTrackerService.resumeRecovery(app, preferLocation = !active.isSimulated)
+        } finally {
+            recoveryCheckInFlight.set(false)
+        }
     }
 
     fun searchAirports(query: String): List<Airport> = app.worldRepository.searchAirports(query)
@@ -301,23 +320,33 @@ class FlightLogViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun prefetchCorridorTiles(origin: Airport, destination: Airport) {
+        if (_prefetchStatus.value != null) return
         viewModelScope.launch {
-            val initialSource = app.settingsRepository.settingsFlow.first().mapTileSource
-            val src = if (initialSource == MapTileSource.OFFLINE_VECTOR) {
-                MapTileSource.CARTO_DARK
-            } else {
-                initialSource
-            }
             _prefetchStatus.value = "Caching corridor ${origin.iata} → ${destination.iata}…"
-            val count = app.tileCacheManager.prefetchRouteCorridor(src, origin, destination) { done, total ->
-                _prefetchStatus.value = "Cached $done / $total tiles…"
+            try {
+                val initialSource = app.settingsRepository.settingsFlow.first().mapTileSource
+                val src = if (initialSource == MapTileSource.OFFLINE_VECTOR) {
+                    MapTileSource.CARTO_DARK
+                } else {
+                    initialSource
+                }
+                val count = app.tileCacheManager.prefetchRouteCorridor(src, origin, destination) { done, total ->
+                    _prefetchStatus.value = "Cached $done / $total tiles…"
+                }
+                if (count > 0) {
+                    val latestSettings = app.settingsRepository.settingsFlow.first()
+                    if (latestSettings.mapTileSource == MapTileSource.OFFLINE_VECTOR) {
+                        app.settingsRepository.setMapTileSource(src)
+                    }
+                    if (latestSettings.mapProjection == MapProjectionMode.PLANET_GLOBE_3D) {
+                        app.settingsRepository.setMapProjection(MapProjectionMode.WORLD_FLAT_2D)
+                    }
+                }
+                refreshCacheSize()
+                _events.tryEmit(FlightUiEvent.ShowMessage("Prefetched $count corridor map tiles offline"))
+            } finally {
+                _prefetchStatus.value = null
             }
-            if (count > 0 && app.settingsRepository.settingsFlow.first().mapTileSource == MapTileSource.OFFLINE_VECTOR) {
-                app.settingsRepository.setMapTileSource(src)
-            }
-            refreshCacheSize()
-            _prefetchStatus.value = null
-            _events.tryEmit(FlightUiEvent.ShowMessage("Prefetched $count corridor map tiles offline"))
         }
     }
 

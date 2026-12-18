@@ -81,13 +81,19 @@ object SolarTerminatorEngine {
                 it
             }
         }
-        val points = ArrayList<GeoPoint>(360 / stepDeg + 2)
+        val step = stepDeg.coerceAtLeast(1)
+        val points = ArrayList<GeoPoint>(360 / step + 3)
         var lon = -180
         while (lon <= 180) {
             val hourAngleRad = AviationGeoMath.toRad(lon - sub.lonDeg)
             val latRad = atan(-cos(hourAngleRad) / tanDecl)
             points.add(GeoPoint(AviationGeoMath.toDeg(latRad).coerceIn(-85.0, 85.0), lon.toDouble()))
-            lon += stepDeg
+            lon += step
+        }
+        if (points.lastOrNull()?.lon != 180.0) {
+            val hourAngleRad = AviationGeoMath.toRad(180.0 - sub.lonDeg)
+            val latRad = atan(-cos(hourAngleRad) / tanDecl)
+            points.add(GeoPoint(AviationGeoMath.toDeg(latRad).coerceIn(-85.0, 85.0), 180.0))
         }
         return points
     }

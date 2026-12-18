@@ -16,6 +16,7 @@
     <string name="notif_channel_tracking_desc">Persistent telemetry notification while recording an active flight in Airplane Mode.</string>
     <string name="notif_flight_starting">Initializing aviation GNSS &amp; cabin sensors…</string>
     <string name="notif_flight_resuming">Resuming active flight recording…</string>
+    <string name="notif_flight_tap_to_resume">Active flight paused in background — tap to resume recording</string>
 
     <!-- Cockpit -->
     <string name="cockpit_ready_title">READY FOR DEPARTURE</string>

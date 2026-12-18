@@ -18,7 +18,11 @@ class BootCompletedReceiver : BroadcastReceiver() {
                 val app = context.applicationContext as? FlightLogApp ?: return@launch
                 val active = app.flightRepository.getActiveFlight()
                 if (active != null && !active.isSimulated) {
-                    FlightTrackerService.resumeRecovery(context, preferLocation = true)
+                    FlightTrackerService.attemptBackgroundRecovery(
+                        context = context,
+                        activeFlight = active,
+                        isBootOrPackageRestart = true
+                    )
                 }
             } finally {
                 pending.finish()
