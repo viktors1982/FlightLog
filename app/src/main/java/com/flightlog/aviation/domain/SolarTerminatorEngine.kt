@@ -74,7 +74,13 @@ object SolarTerminatorEngine {
     fun terminatorCurve(epochMs: Long, stepDeg: Int = 4): List<GeoPoint> {
         val sub = computeSubsolarPoint(epochMs)
         val declRad = AviationGeoMath.toRad(sub.declinationDeg)
-        val tanDecl = tan(declRad).let { if (kotlin.math.abs(it) < 1e-4) 1e-4 else it }
+        val tanDecl = tan(declRad).let {
+            if (kotlin.math.abs(it) < 1e-4) {
+                if (it < 0.0) -1e-4 else 1e-4
+            } else {
+                it
+            }
+        }
         val points = ArrayList<GeoPoint>(360 / stepDeg + 2)
         var lon = -180
         while (lon <= 180) {

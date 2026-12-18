@@ -453,7 +453,12 @@ fun SimulatorPresetsDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.title_sim_presets), fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text(
                     text = stringResource(R.string.desc_sim_presets),
                     style = MaterialTheme.typography.bodySmall,
@@ -507,7 +512,12 @@ fun AddSightingDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.title_log_sighting), fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text(
                     text = "FL$flightLevel · ${nearestCity.ifBlank { "Enroute" }}",
                     style = MaterialTheme.typography.labelSmall,

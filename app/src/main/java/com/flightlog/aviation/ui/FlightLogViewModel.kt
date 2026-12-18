@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -84,9 +85,19 @@ class FlightLogViewModel(application: Application) : AndroidViewModel(applicatio
 
     init {
         viewModelScope.launch {
+            recoverOrphanedActiveFlightIfNeeded()
             app.worldRepository.ensureLoaded()
             refreshCacheSize()
         }
+    }
+
+    private suspend fun recoverOrphanedActiveFlightIfNeeded() {
+        if (LiveFlightTelemetryBus.telemetry.value.isRecording) return
+        val active = withContext(Dispatchers.IO) {
+            app.flightRepository.getActiveFlight()
+        } ?: return
+        if (LiveFlightTelemetryBus.telemetry.value.isRecording) return
+        FlightTrackerService.resumeRecovery(app, preferLocation = !active.isSimulated)
     }
 
     fun searchAirports(query: String): List<Airport> = app.worldRepository.searchAirports(query)
@@ -291,12 +302,18 @@ class FlightLogViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun prefetchCorridorTiles(origin: Airport, destination: Airport) {
         viewModelScope.launch {
-            val src = settings.value.mapTileSource.let {
-                if (it == MapTileSource.OFFLINE_VECTOR) MapTileSource.CARTO_DARK else it
+            val initialSource = app.settingsRepository.settingsFlow.first().mapTileSource
+            val src = if (initialSource == MapTileSource.OFFLINE_VECTOR) {
+                MapTileSource.CARTO_DARK
+            } else {
+                initialSource
             }
             _prefetchStatus.value = "Caching corridor ${origin.iata} → ${destination.iata}…"
             val count = app.tileCacheManager.prefetchRouteCorridor(src, origin, destination) { done, total ->
                 _prefetchStatus.value = "Cached $done / $total tiles…"
+            }
+            if (count > 0 && app.settingsRepository.settingsFlow.first().mapTileSource == MapTileSource.OFFLINE_VECTOR) {
+                app.settingsRepository.setMapTileSource(src)
             }
             refreshCacheSize()
             _prefetchStatus.value = null

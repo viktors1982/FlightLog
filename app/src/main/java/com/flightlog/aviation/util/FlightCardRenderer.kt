@@ -60,6 +60,8 @@ object FlightCardRenderer {
         }
         canvas.drawText("FLIGHTLOG // AVIATION DOSSIER", 64f, 88f, brandPaint)
 
+        val contentWidth = width - 128f
+
         val datePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#94A3B8")
             textSize = 26f
@@ -71,7 +73,7 @@ object FlightCardRenderer {
             append(" · ")
             append(FlightFormatUtils.formatDateShort(flight.startTimeMs))
         }
-        canvas.drawText(routeSub, 64f, 130f, datePaint)
+        drawFittedText(canvas, routeSub, 64f, 130f, contentWidth, datePaint, minTextSize = 20f)
 
         // Big IATA Route Headline
         val iataPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -81,7 +83,7 @@ object FlightCardRenderer {
         }
         val originTxt = flight.originIata.ifBlank { "DEP" }
         val destTxt = flight.destIata.ifBlank { "ARR" }
-        canvas.drawText("$originTxt → $destTxt", 64f, 245f, iataPaint)
+        drawFittedText(canvas, "$originTxt → $destTxt", 64f, 245f, contentWidth, iataPaint, minTextSize = 64f)
 
         val cityPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#CBD5E1")
@@ -92,7 +94,7 @@ object FlightCardRenderer {
         } else {
             flight.title
         }
-        canvas.drawText(cityLine, 64f, 290f, cityPaint)
+        drawFittedText(canvas, cityLine, 64f, 290f, contentWidth, cityPaint, minTextSize = 22f)
 
         // World Map / Planet Globe Window
         val mapRect = RectF(64f, 330f, width - 64f, 870f)
@@ -147,6 +149,7 @@ object FlightCardRenderer {
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
         }
 
+        val cardTextMaxW = cardW - 52f
         for (idx in metrics.indices) {
             val col = idx % 2
             val row = idx / 2
@@ -155,8 +158,8 @@ object FlightCardRenderer {
             val rect = RectF(left, top, left + cardW, top + cardH)
             canvas.drawRoundRect(rect, 20f, 20f, cardFill)
             canvas.drawRoundRect(rect, 20f, 20f, cardStroke)
-            canvas.drawText(metrics[idx].first, left + 26f, top + 44f, labelPaint)
-            canvas.drawText(metrics[idx].second, left + 26f, top + 96f, valPaint)
+            drawFittedText(canvas, metrics[idx].first, left + 26f, top + 44f, cardTextMaxW, labelPaint, minTextSize = 18f)
+            drawFittedText(canvas, metrics[idx].second, left + 26f, top + 96f, cardTextMaxW, valPaint, minTextSize = 24f)
         }
 
         val outDir = File(context.cacheDir, "cards").apply { mkdirs() }
@@ -166,6 +169,33 @@ object FlightCardRenderer {
         }
         bmp.recycle()
         return file
+    }
+
+    private fun drawFittedText(
+        canvas: Canvas,
+        text: String,
+        x: Float,
+        y: Float,
+        maxWidth: Float,
+        basePaint: Paint,
+        minTextSize: Float
+    ) {
+        if (text.isEmpty() || maxWidth <= 0f) return
+        val paint = Paint(basePaint)
+        val measured = paint.measureText(text)
+        if (measured > maxWidth) {
+            val floorSize = minTextSize.coerceAtMost(basePaint.textSize)
+            paint.textSize = (paint.textSize * (maxWidth / measured)).coerceAtLeast(floorSize)
+        }
+        val fitted = if (paint.measureText(text) > maxWidth) {
+            val ellipsis = "…"
+            val avail = (maxWidth - paint.measureText(ellipsis)).coerceAtLeast(0f)
+            val count = paint.breakText(text, true, avail, null)
+            if (count > 0) text.substring(0, count).trimEnd() + ellipsis else ellipsis
+        } else {
+            text
+        }
+        canvas.drawText(fitted, x, y, paint)
     }
 
     private fun drawMapInsideCard(

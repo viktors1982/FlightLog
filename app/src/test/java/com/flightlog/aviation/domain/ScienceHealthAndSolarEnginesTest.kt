@@ -103,4 +103,41 @@ class ScienceHealthAndSolarEnginesTest {
         val subNov = SolarTerminatorEngine.computeSubsolarPoint(nov3Ms)
         assertTrue("Expected positive November EoT (~16 min), got ${subNov.eqTimeMin}", subNov.eqTimeMin in 12.0..18.0)
     }
+
+    @Test
+    fun equinoxTinyNegativeAndPositiveDeclinationTerminatorMatchesDayNightHemisphere() {
+        // Autumnal equinox tiny negative declination (~-0.00118 deg, |tan(decl)| < 1e-4)
+        val autumnalNegMs = 1_790_220_300_000L // 2026-09-24T03:25:00Z
+        val subNeg = SolarTerminatorEngine.computeSubsolarPoint(autumnalNegMs)
+        assertTrue(
+            "Expected tiny negative declination in (-0.0057, 0), got ${subNeg.declinationDeg}",
+            subNeg.declinationDeg < 0.0 && subNeg.declinationDeg > -0.0057
+        )
+        val negCurve = SolarTerminatorEngine.terminatorCurve(autumnalNegMs, stepDeg = 1)
+        val negAntiLon = AviationGeoMath.normalizeLongitude(subNeg.lonDeg + 180.0)
+        val negMiddayPt = negCurve.minBy { kotlin.math.abs(AviationGeoMath.signedAngleDelta(it.lon, subNeg.lonDeg)) }
+        val negMidnightPt = negCurve.minBy { kotlin.math.abs(AviationGeoMath.signedAngleDelta(it.lon, negAntiLon)) }
+        // With decl < 0, WorldFlightMapCanvas closes night shading to North Pole (+85 deg):
+        // subsolar midday must be near +85 deg (unshaded daylight) and antisolar midnight near -85 deg (shaded night).
+        assertTrue("Tiny-negative equinox midday terminator must approach +85 deg, got ${negMiddayPt.lat}", negMiddayPt.lat > 80.0)
+        assertTrue("Tiny-negative equinox midnight terminator must approach -85 deg, got ${negMidnightPt.lat}", negMidnightPt.lat < -80.0)
+        assertTrue(SolarTerminatorEngine.solarPosition(0.0, subNeg.lonDeg, autumnalNegMs).first > 80.0)
+        assertTrue(SolarTerminatorEngine.solarPosition(0.0, negAntiLon, autumnalNegMs).first < -80.0)
+
+        // Vernal equinox tiny positive declination (~+0.00100 deg, |tan(decl)| < 1e-4)
+        val vernalPosMs = 1_774_109_040_000L // 2026-03-21T16:04:00Z
+        val subPos = SolarTerminatorEngine.computeSubsolarPoint(vernalPosMs)
+        assertTrue(
+            "Expected tiny positive declination in (0, 0.0057), got ${subPos.declinationDeg}",
+            subPos.declinationDeg > 0.0 && subPos.declinationDeg < 0.0057
+        )
+        val posCurve = SolarTerminatorEngine.terminatorCurve(vernalPosMs, stepDeg = 1)
+        val posAntiLon = AviationGeoMath.normalizeLongitude(subPos.lonDeg + 180.0)
+        val posMiddayPt = posCurve.minBy { kotlin.math.abs(AviationGeoMath.signedAngleDelta(it.lon, subPos.lonDeg)) }
+        val posMidnightPt = posCurve.minBy { kotlin.math.abs(AviationGeoMath.signedAngleDelta(it.lon, posAntiLon)) }
+        // With decl >= 0, WorldFlightMapCanvas closes night shading to South Pole (-85 deg):
+        // subsolar midday must be near -85 deg (unshaded daylight) and antisolar midnight near +85 deg (shaded night).
+        assertTrue("Tiny-positive equinox midday terminator must approach -85 deg, got ${posMiddayPt.lat}", posMiddayPt.lat < -80.0)
+        assertTrue("Tiny-positive equinox midnight terminator must approach +85 deg, got ${posMidnightPt.lat}", posMidnightPt.lat > 80.0)
+    }
 }

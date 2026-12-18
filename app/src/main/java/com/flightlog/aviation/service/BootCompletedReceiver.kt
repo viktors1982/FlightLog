@@ -3,7 +3,6 @@ package com.flightlog.aviation.service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import androidx.core.content.ContextCompat
 import com.flightlog.aviation.FlightLogApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,10 +18,7 @@ class BootCompletedReceiver : BroadcastReceiver() {
                 val app = context.applicationContext as? FlightLogApp ?: return@launch
                 val active = app.flightRepository.getActiveFlight()
                 if (active != null && !active.isSimulated) {
-                    val resumeIntent = Intent(context, FlightTrackerService::class.java).apply {
-                        this.action = FlightTrackerService.ACTION_RESUME_RECOVERY
-                    }
-                    runCatching { ContextCompat.startForegroundService(context, resumeIntent) }
+                    FlightTrackerService.resumeRecovery(context, preferLocation = true)
                 }
             } finally {
                 pending.finish()

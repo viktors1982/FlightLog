@@ -3,10 +3,12 @@ package com.flightlog.aviation.domain
 import com.flightlog.aviation.data.local.FlightEntity
 import com.flightlog.aviation.data.local.FlightNoteEntity
 import com.flightlog.aviation.data.local.FlightPointEntity
+import com.flightlog.aviation.data.model.Airport
 import com.flightlog.aviation.data.model.CabinClass
 import com.flightlog.aviation.data.model.FlightNoteCategory
 import com.flightlog.aviation.data.model.FlightPhase
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -65,6 +67,91 @@ class PassportExportImportAndAssetsTest {
 
         val midOceanDiv = FlyoverAndDiversionEngine.findNearestDiversionAirports(42.0, -35.0, 11_500.0, 240f, 19.0, airports)
         assertTrue("Mid-Atlantic ETOPS must still return nearest diversion hubs", midOceanDiv.isNotEmpty())
+    }
+
+    @Test
+    fun etopsMidPacificDiversionNeverSkipsCrossBandHubsAndUsesAglGlideRange() {
+        val dir = assetsDir()
+        val bundledAirports = File(dir, "world_airports.tsv").inputStream().use { WorldGeoAssetParser.parseAirportsTsv(it) }
+        val byIata = bundledAirports.associateBy { it.iata }
+
+        // 1. Mid-Pacific blind-spot regression: flying at (2N, 155W) on LAX->SYD, HNL (21.3N, 19.3 deg away in lat)
+        // is ~2,171 km away, far closer than 5 equatorial hubs inside +/-18 deg latitude on other continents.
+        val syntheticPacific = listOf(
+            Airport("HNL", "PHNL", "Daniel K. Inouye Intl", "Honolulu", "US", "NA", 21.3187, -157.9225, 13, 1),
+            Airport("BOG", "SKBO", "El Dorado Intl", "Bogota", "CO", "SA", 4.7016, -74.1469, 8361, 1),
+            Airport("UIO", "SEQM", "Mariscal Sucre Intl", "Quito", "EC", "SA", -0.1292, -78.3575, 7841, 1),
+            Airport("SIN", "WSSS", "Singapore Changi", "Singapore", "SG", "AS", 1.3502, 103.9944, 22, 1),
+            Airport("CGK", "WIII", "Soekarno-Hatta Intl", "Jakarta", "ID", "AS", -6.1256, 106.6559, 34, 1),
+            Airport("NBO", "HKJK", "Jomo Kenyatta Intl", "Nairobi", "KE", "AF", -1.3192, 36.9278, 5330, 1)
+        )
+        val pacificDiv = FlyoverAndDiversionEngine.findNearestDiversionAirports(
+            lat = 2.0,
+            lon = -155.0,
+            altitudeM = 11_582.0,
+            groundSpeedMps = 240f,
+            glideRatio = 19.0,
+            airports = syntheticPacific,
+            maxResults = 5
+        )
+        assertEquals(5, pacificDiv.size)
+        assertEquals("HNL must be #1 nearest diversion at (2N, 155W)", "HNL", pacificDiv.first().airport.iata)
+
+        // 2. Real bundled world_airports.tsv global optimality check at Mid-Pacific & South-Pacific ETOPS points
+        val tier12 = bundledAirports.filter { it.tier <= 2 }
+        for ((lat, lon) in listOf(5.0 to -140.0, -45.0 to -120.0)) {
+            val expectedTop5 = tier12
+                .sortedBy { AviationGeoMath.distanceMeters(lat, lon, it.lat, it.lon) }
+                .take(5)
+                .map { it.iata }
+            val actualTop5 = FlyoverAndDiversionEngine
+                .findNearestDiversionAirports(lat, lon, 11_582.0, 240f, 19.0, bundledAirports, maxResults = 5)
+                .map { it.airport.iata }
+            assertEquals("ETOPS top-5 at ($lat, $lon) must match global nearest tier 1-2 hubs", expectedTop5, actualTop5)
+        }
+
+        // 3. High-elevation AGL glide-range regression (LPB 13,355 ft = 4,071 m; DEN 5,431 ft = 1,655 m)
+        val lpb = byIata["LPB"]!!
+        val posNearLpb = AviationGeoMath.destinationPoint(lpb.lat, lpb.lon, 90.0, 20_000.0)
+        val lpbDiv = FlyoverAndDiversionEngine.findNearestDiversionAirports(
+            lat = posNearLpb.lat,
+            lon = posNearLpb.lon,
+            altitudeM = 3_500.0, // Below LPB field elevation (4,071 m)!
+            groundSpeedMps = 200f,
+            glideRatio = 17.5,
+            airports = listOf(lpb),
+            maxResults = 1
+        ).first()
+        assertFalse("Aircraft below LPB field elevation must NOT report withinGlideRange", lpbDiv.withinGlideRange)
+
+        val den = byIata["DEN"]!!
+        // At 5,000 m MSL, height above DEN (1,655 m) is ~3,345 m -> AGL glide range ~58.5 km (vs ~87.5 km MSL).
+        val pos65KmDen = AviationGeoMath.destinationPoint(den.lat, den.lon, 0.0, 65_000.0)
+        val denFar = FlyoverAndDiversionEngine.findNearestDiversionAirports(
+            lat = pos65KmDen.lat,
+            lon = pos65KmDen.lon,
+            altitudeM = 5_000.0,
+            groundSpeedMps = 210f,
+            glideRatio = 17.5,
+            airports = listOf(den),
+            maxResults = 1
+        ).first()
+        assertFalse("65 km from DEN at 5,000 m MSL exceeds AGL glide range (~58.5 km)", denFar.withinGlideRange)
+
+        val pos40KmDen = AviationGeoMath.destinationPoint(den.lat, den.lon, 0.0, 40_000.0)
+        val denNear = FlyoverAndDiversionEngine.findNearestDiversionAirports(
+            lat = pos40KmDen.lat,
+            lon = pos40KmDen.lon,
+            altitudeM = 5_000.0,
+            groundSpeedMps = 210f,
+            glideRatio = 17.5,
+            airports = listOf(den),
+            maxResults = 1
+        ).first()
+        assertTrue("40 km from DEN at 5,000 m MSL is within AGL glide range (~58.5 km)", denNear.withinGlideRange)
+
+        // 4. Boundary edge case: maxResults = 0 returns empty cleanly
+        assertTrue(FlyoverAndDiversionEngine.findNearestDiversionAirports(56.9, 24.0, 10_000.0, 230f, 17.5, bundledAirports, maxResults = 0).isEmpty())
     }
 
     @Test

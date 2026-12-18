@@ -1,8 +1,6 @@
 package com.flightlog.aviation.service
 
 import android.content.Context
-import android.content.Intent
-import androidx.core.content.ContextCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
@@ -24,10 +22,7 @@ class FlightWatchdogWorker(
             cancel(applicationContext)
         } else if (!active.isSimulated && !LiveFlightTelemetryBus.telemetry.value.isRecording) {
             // Attempt crash recovery if service was killed while a live flight was active
-            val resumeIntent = Intent(applicationContext, FlightTrackerService::class.java).apply {
-                action = FlightTrackerService.ACTION_RESUME_RECOVERY
-            }
-            runCatching { ContextCompat.startForegroundService(applicationContext, resumeIntent) }
+            FlightTrackerService.resumeRecovery(applicationContext, preferLocation = true)
         }
         return Result.success()
     }

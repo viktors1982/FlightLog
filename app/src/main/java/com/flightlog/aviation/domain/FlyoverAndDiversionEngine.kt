@@ -73,7 +73,8 @@ object FlyoverAndDiversionEngine {
 
     /**
      * Emergency Diversion & ETOPS Radar: finds the nearest major commercial airports (tier 1 & 2),
-     * computes distance, bearing, diversion flight time, and pure-glide reachability (altitude * L/D).
+     * computes distance, bearing, diversion flight time, and pure-glide reachability using
+     * height above the diversion airport's field elevation ((altM - fieldElevM) * L/D).
      */
     fun findNearestDiversionAirports(
         lat: Double,
@@ -84,53 +85,54 @@ object FlyoverAndDiversionEngine {
         airports: List<Airport>,
         maxResults: Int = 5
     ): List<DiversionAirport> {
-        val glideRangeKm = (altitudeM.coerceAtLeast(0.0) * glideRatio) / 1000.0
+        if (maxResults <= 0) return emptyList()
         val diversionSpeedKts = (groundSpeedMps * AviationGeoMath.KTS_PER_MPS).coerceIn(220.0, 480.0)
+        val safeGlideRatio = glideRatio.coerceAtLeast(0.0)
+        val latBandDeg = 18.0
+        // Any airport with |ap.lat - lat| > 18 deg is at least 18 * 111.195 km (~2,001.5 km) away,
+        // so the fast path is mathematically exact iff the maxResults-th closest is <= 18 * 111 km.
+        val guaranteedBandRadiusKm = latBandDeg * 111.0
 
-        // Prefer large & medium commercial airports
-        val scored = ArrayList<DiversionAirport>()
-        for (ap in airports) {
-            if (ap.tier > 2) continue
-            if (abs(ap.lat - lat) > 18.0) continue
+        fun scoreAirport(ap: Airport): DiversionAirport {
             val distM = AviationGeoMath.distanceMeters(lat, lon, ap.lat, ap.lon)
             val distKm = distM / 1000.0
             val distNm = distM / AviationGeoMath.METERS_PER_NM
             val brg = AviationGeoMath.initialBearingDeg(lat, lon, ap.lat, ap.lon)
             val mins = ((distNm / diversionSpeedKts) * 60.0).roundToInt().coerceAtLeast(1)
-            scored.add(
-                DiversionAirport(
-                    airport = ap,
-                    distanceNm = distNm,
-                    distanceKm = distKm,
-                    bearingDeg = brg,
-                    estimatedMinutes = mins,
-                    withinGlideRange = distKm <= glideRangeKm
-                )
+            val fieldElevM = ap.elevationFt / AviationGeoMath.FEET_PER_METER
+            val heightAboveAirportM = (altitudeM - fieldElevM).coerceAtLeast(0.0)
+            val glideRangeKm = (heightAboveAirportM * safeGlideRatio) / 1000.0
+            return DiversionAirport(
+                airport = ap,
+                distanceNm = distNm,
+                distanceKm = distKm,
+                bearingDeg = brg,
+                estimatedMinutes = mins,
+                withinGlideRange = distKm <= glideRangeKm
             )
         }
-        if (scored.size >= maxResults) {
-            return scored.sortedBy { it.distanceKm }.take(maxResults)
+
+        // Fast path: scan large & medium commercial airports within +/-18 deg latitude
+        val scored = ArrayList<DiversionAirport>()
+        for (ap in airports) {
+            if (ap.tier > 2) continue
+            if (abs(ap.lat - lat) > latBandDeg) continue
+            scored.add(scoreAirport(ap))
         }
-        // Fallback for mid-ocean & polar ETOPS: search all tier 1-2 hubs globally so we always return maxResults nearest
-        return airports
-            .asSequence()
-            .filter { it.tier <= 2 }
-            .map { ap ->
-                val distM = AviationGeoMath.distanceMeters(lat, lon, ap.lat, ap.lon)
-                val distKm = distM / 1000.0
-                val distNm = distM / AviationGeoMath.METERS_PER_NM
-                DiversionAirport(
-                    airport = ap,
-                    distanceNm = distNm,
-                    distanceKm = distKm,
-                    bearingDeg = AviationGeoMath.initialBearingDeg(lat, lon, ap.lat, ap.lon),
-                    estimatedMinutes = ((distNm / diversionSpeedKts) * 60.0).roundToInt().coerceAtLeast(1),
-                    withinGlideRange = distKm <= glideRangeKm
-                )
+        if (scored.size >= maxResults) {
+            val fastTop = scored.sortedBy { it.distanceKm }.take(maxResults)
+            if (fastTop.last().distanceKm <= guaranteedBandRadiusKm) {
+                return fastTop
             }
-            .sortedBy { it.distanceKm }
-            .take(maxResults)
-            .toList()
+        }
+        // Fallback for mid-ocean & polar ETOPS: include remaining tier 1-2 hubs globally so closer
+        // hubs across the +/-18 deg band (e.g. HNL at 21.3N from 2N, 155W) are never skipped.
+        for (ap in airports) {
+            if (ap.tier > 2) continue
+            if (abs(ap.lat - lat) <= latBandDeg) continue
+            scored.add(scoreAirport(ap))
+        }
+        return scored.sortedBy { it.distanceKm }.take(maxResults)
     }
 
     fun analyze(

@@ -68,6 +68,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.atan2
 import kotlin.math.sqrt
 
@@ -82,6 +83,7 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
     private val phaseClassifier = FlightPhaseClassifier()
     private val turbulenceEngine = TurbulenceAndLandingEngine()
 
+    @Volatile
     private var activeFlight: FlightEntity? = null
     private var originAirport: Airport? = null
     private var destinationAirport: Airport? = null
@@ -107,7 +109,7 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
     private var latestCabinAltM: Double? = null
     private var latestPitchDeg = 0f
     private var latestRollDeg = 0f
-    private var isStopping = false
+    private val isStopping = AtomicBoolean(false)
     private var speedSumMps = 0.0
     private var speedSampleCount = 0
     private var simElapsedMs = 0L
@@ -185,7 +187,9 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
         when (action) {
             ACTION_START_LIVE, ACTION_START_SIM -> {
                 val simulate = action == ACTION_START_SIM
-                promoteForeground(getString(R.string.notif_flight_starting), useLocationType = !simulate)
+                if (!promoteForeground(getString(R.string.notif_flight_starting), useLocationType = !simulate)) {
+                    return START_NOT_STICKY
+                }
                 val originIata = intent?.getStringExtra(EXTRA_ORIGIN_IATA)
                 val destIata = intent?.getStringExtra(EXTRA_DEST_IATA)
                 val flightNumber = intent?.getStringExtra(EXTRA_FLIGHT_NUMBER).orEmpty()
@@ -211,7 +215,10 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
             }
 
             ACTION_RESUME_RECOVERY -> {
-                promoteForeground(getString(R.string.notif_flight_resuming), useLocationType = true)
+                val preferLocation = intent?.getBooleanExtra(EXTRA_PREFER_LOCATION, true) ?: true
+                if (!promoteForeground(getString(R.string.notif_flight_resuming), useLocationType = preferLocation)) {
+                    return START_NOT_STICKY
+                }
                 lifecycleScope.launch {
                     resumeActiveFlightFromDb()
                 }
@@ -233,26 +240,53 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
                 lifecycleScope.launch {
                     stopFlightSession()
                 }
+                return START_NOT_STICKY
             }
         }
         return START_STICKY
     }
 
-    private fun promoteForeground(contentText: String, useLocationType: Boolean = true) {
+    private fun promoteForeground(contentText: String, useLocationType: Boolean = true): Boolean {
         val notif = buildNotification(contentText)
-        val hasFine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        val hasCoarse = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            // Android 14-16 strictly requires granted location permission for FOREGROUND_SERVICE_TYPE_LOCATION;
-            // fall back cleanly to DATA_SYNC for Demo Simulation or barometer/accelerometer-only mode.
-            val fgType = if (useLocationType && (hasFine || hasCoarse)) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-            } else {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            val hasFine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            val hasCoarse = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+            if (useLocationType && (hasFine || hasCoarse)) {
+                try {
+                    ServiceCompat.startForeground(this, NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+                    return true
+                } catch (_: SecurityException) {
+                    // Android 14-16 throws SecurityException for background LOCATION FGS without ACCESS_BACKGROUND_LOCATION;
+                    // safely fall back to DATA_SYNC below.
+                } catch (_: IllegalStateException) {
+                    // Fall through to DATA_SYNC attempt or clean abort if OS disallows background FGS start.
+                }
             }
-            ServiceCompat.startForeground(this, NOTIF_ID, notif, fgType)
+
+            return try {
+                ServiceCompat.startForeground(this, NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+                true
+            } catch (_: SecurityException) {
+                stopSelf()
+                false
+            } catch (_: IllegalStateException) {
+                // Android 12-16 ForegroundServiceStartNotAllowedException (e.g. DATA_SYNC from BOOT_COMPLETED on Android 15+);
+                // stop cleanly without crashing — FlightLogViewModel recovers the active flight when opened in foreground.
+                stopSelf()
+                false
+            }
         } else {
-            startForeground(NOTIF_ID, notif)
+            return try {
+                startForeground(NOTIF_ID, notif)
+                true
+            } catch (_: SecurityException) {
+                stopSelf()
+                false
+            } catch (_: IllegalStateException) {
+                stopSelf()
+                false
+            }
         }
     }
 
@@ -279,7 +313,7 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
 
         isSimulated = simulate
         isPaused = false
-        isStopping = false
+        isStopping.set(false)
         simSpeedMultiplier = simSpeed.coerceIn(1, 120)
         simProgress = 0.0
         simElapsedMs = 0L
@@ -364,10 +398,15 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
     }
 
     private suspend fun resumeActiveFlightFromDb() {
+        if (isStopping.get()) return
         app.worldRepository.ensureLoaded()
         val existing = app.flightRepository.getActiveFlight()
         if (existing == null) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
+            return
+        }
+        if (activeFlight?.id == existing.id && !isStopping.get() && tickJob?.isActive == true) {
             return
         }
         activeFlight = existing
@@ -375,7 +414,8 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
         destinationAirport = app.worldRepository.findAirportByIata(existing.destIata)
         isSimulated = existing.isSimulated
         isPaused = false
-        isStopping = false
+        isStopping.set(false)
+        simSpeedMultiplier = app.settingsRepository.settingsFlow.first().simSpeedMultiplier.coerceIn(1, 120)
         accumulatedDistanceM = existing.distanceFlownM
         maxAltitudeM = existing.maxAltitudeM
         maxSpeedMps = existing.maxSpeedMps
@@ -384,6 +424,8 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
         cumulativeCosmicMicroSv = existing.cosmicDoseMicroSv
         lastSampledEpochMs = System.currentTimeMillis()
         lastFixEpochMs = 0L
+        lastDbPersistMs = 0L
+        lastSpatialRefreshMs = 0L
 
         val existingPts = app.flightRepository.getPointsForFlight(existing.id)
         pointCount = existingPts.size
@@ -405,11 +447,26 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
         }
         phaseClassifier.restoreState(lastPt?.phase ?: FlightPhase.PARKED, wasAirborne)
         if (isSimulated && existing.greatCircleDistanceM > 1000.0) {
+            val aircraft = AircraftCatalog.findByCode(existing.aircraftCode)
+            val totalDistM = existing.greatCircleDistanceM.coerceAtLeast(10_000.0)
+            val nominalSec = totalDistM / (aircraft.cruiseSpeedKts / AviationGeoMath.KTS_PER_MPS)
             simProgress = (existing.distanceFlownM / existing.greatCircleDistanceM).coerceIn(0.0, 0.98)
+            simElapsedMs = (simProgress * nominalSec * 1000.0).toLong()
             simTakeoffSampled = simProgress > 0.04
             simTouchdownSampled = simProgress > 0.99
+        } else {
+            simProgress = 0.0
+            simElapsedMs = 0L
+            simTakeoffSampled = false
+            simTouchdownSampled = false
         }
         val hasBaro = sensorManager?.getDefaultSensor(Sensor.TYPE_PRESSURE) != null
+        val nowMs = System.currentTimeMillis()
+        val restoredElapsedMs = if (isSimulated && simElapsedMs > 0L) {
+            simElapsedMs
+        } else {
+            (nowMs - existing.startTimeMs).coerceAtLeast(0L)
+        }
 
         LiveFlightTelemetryBus.set(
             LiveFlightTelemetry(
@@ -429,13 +486,15 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
                 flightPhase = lastPt?.phase ?: FlightPhase.PARKED,
                 distanceFlownM = accumulatedDistanceM,
                 totalRouteDistanceM = existing.greatCircleDistanceM,
+                elapsedMs = restoredElapsedMs,
                 co2KgIcao = existing.co2KgIcao,
                 co2eKgRfi = existing.co2eKgRfi,
                 liveTrackPoints = liveTrackCoords.toList(),
                 liveTrackSamples = liveTrackSamples.toList(),
                 maxAltitudeM = maxAltitudeM,
                 maxSpeedMps = maxSpeedMps,
-                lastUpdatedMs = System.currentTimeMillis()
+                simSpeedMultiplier = simSpeedMultiplier,
+                lastUpdatedMs = nowMs
             )
         )
         if (!isSimulated) {
@@ -443,6 +502,7 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
             startGnssListening()
         }
         startTickerLoop()
+        FlightWatchdogWorker.schedule(this)
         updateNotification()
     }
 
@@ -596,6 +656,7 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
         tickJob = lifecycleScope.launch {
             while (isActive) {
                 delay(1000L)
+                if (isStopping.get()) break
                 if (isPaused) continue
                 val now = System.currentTimeMillis()
                 if (isSimulated) {
@@ -768,7 +829,7 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
         simRoll: Float?
     ) {
         val flight = activeFlight ?: return
-        if (isStopping) return
+        if (isStopping.get()) return
         val aircraft = AircraftCatalog.findByCode(flight.aircraftCode)
 
         if (altitudeM > maxAltitudeM) maxAltitudeM = altitudeM
@@ -966,7 +1027,7 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
         }
 
         // Persist point to crash-safe WAL SQLite every 3 seconds (serialized & guarded against stop race)
-        if (nowMs - lastDbPersistMs >= 3_000L && !isStopping) {
+        if (nowMs - lastDbPersistMs >= 3_000L && !isStopping.get()) {
             lastDbPersistMs = nowMs
             pointCount++
             val snap = LiveFlightTelemetryBus.telemetry.value
@@ -989,7 +1050,7 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
             val prevPersist = persistJob
             persistJob = lifecycleScope.launch(Dispatchers.IO) {
                 prevPersist?.join()
-                if (isStopping || activeFlight?.id != flight.id) return@launch
+                if (isStopping.get() || activeFlight?.id != flight.id) return@launch
                 app.flightRepository.insertPoint(pt)
                 val updated = flight.copy(
                     distanceFlownM = maxOf(accumulatedDistanceM, snap.distanceFlownM),
@@ -1007,7 +1068,7 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
                     co2eKgRfi = snap.co2eKgRfi,
                     pointCount = pointCount
                 )
-                if (!isStopping && activeFlight?.id == flight.id) {
+                if (!isStopping.get() && activeFlight?.id == flight.id) {
                     activeFlight = updated
                     app.flightRepository.updateFlight(updated)
                 }
@@ -1025,13 +1086,16 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
     }
 
     private suspend fun stopFlightSession() {
-        isStopping = true
+        // Atomic re-entrancy guard: prevents duplicate final point / double Room update
+        // if simulator finishes simultaneously with user tapping Stop.
+        if (!isStopping.compareAndSet(false, true)) return
         stopSensorsAndTicker()
         // Wait for any in-flight 3-second DB persist to finish so it can never resurrect isActive=true
         persistJob?.join()
         persistJob = null
 
         val flight = activeFlight
+        activeFlight = null
         val snap = LiveFlightTelemetryBus.telemetry.value
         val now = System.currentTimeMillis()
         if (flight != null) {
@@ -1090,7 +1154,6 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
             app.flightRepository.updateFlight(finished)
         }
         app.settingsRepository.setActiveFlightId(-1L)
-        activeFlight = null
         FlightWatchdogWorker.cancel(this)
         LiveFlightTelemetryBus.update {
             it.copy(isRecording = false, isPaused = false, activeFlightId = null, positionSource = PositionSource.NONE)
@@ -1197,6 +1260,7 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
         const val EXTRA_SEAT = "extra_seat"
         const val EXTRA_CABIN_CLASS = "extra_cabin_class"
         const val EXTRA_SIM_SPEED = "extra_sim_speed"
+        const val EXTRA_PREFER_LOCATION = "extra_prefer_location"
 
         fun startLive(
             context: Context,
@@ -1218,7 +1282,7 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
                 putExtra(EXTRA_SEAT, seat)
                 putExtra(EXTRA_CABIN_CLASS, cabinClass.name)
             }
-            ContextCompat.startForegroundService(context, i)
+            runCatching { ContextCompat.startForegroundService(context, i) }
         }
 
         fun startSimulated(
@@ -1239,17 +1303,25 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
                 putExtra(EXTRA_CABIN_CLASS, cabinClass.name)
                 putExtra(EXTRA_SIM_SPEED, simSpeed)
             }
-            ContextCompat.startForegroundService(context, i)
+            runCatching { ContextCompat.startForegroundService(context, i) }
+        }
+
+        fun resumeRecovery(context: Context, preferLocation: Boolean = true) {
+            val i = Intent(context, FlightTrackerService::class.java).apply {
+                action = ACTION_RESUME_RECOVERY
+                putExtra(EXTRA_PREFER_LOCATION, preferLocation)
+            }
+            runCatching { ContextCompat.startForegroundService(context, i) }
         }
 
         fun stop(context: Context) {
             val i = Intent(context, FlightTrackerService::class.java).apply { action = ACTION_STOP }
-            context.startService(i)
+            runCatching { context.startService(i) }
         }
 
         fun togglePause(context: Context) {
             val i = Intent(context, FlightTrackerService::class.java).apply { action = ACTION_PAUSE_TOGGLE }
-            context.startService(i)
+            runCatching { context.startService(i) }
         }
 
         fun setSimSpeed(context: Context, speed: Int) {
@@ -1257,7 +1329,7 @@ class FlightTrackerService : LifecycleService(), LocationListener, SensorEventLi
                 action = ACTION_SET_SIM_SPEED
                 putExtra(EXTRA_SIM_SPEED, speed)
             }
-            context.startService(i)
+            runCatching { context.startService(i) }
         }
     }
 }
