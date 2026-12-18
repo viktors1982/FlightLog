@@ -1,0 +1,264 @@
+package com.flightlog.aviation.util
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.DashPathEffect
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
+import com.flightlog.aviation.data.local.FlightEntity
+import com.flightlog.aviation.data.local.FlightPointEntity
+import com.flightlog.aviation.data.model.CountryPolygon
+import com.flightlog.aviation.data.model.FlightUnitSystem
+import com.flightlog.aviation.domain.AircraftCatalog
+import com.flightlog.aviation.domain.AviationGeoMath
+import com.flightlog.aviation.domain.TurbulenceAndLandingEngine
+import java.io.File
+import java.io.FileOutputStream
+import java.util.Locale
+
+/**
+ * Generates a crisp 1080x1350 OLED Pure Black Aviation Boarding-Pass & Planet Map Story Card PNG.
+ */
+object FlightCardRenderer {
+
+    fun renderToFile(
+        context: Context,
+        flight: FlightEntity,
+        points: List<FlightPointEntity>,
+        countries: List<CountryPolygon>,
+        units: FlightUnitSystem
+    ): File {
+        val width = 1080
+        val height = 1350
+        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+
+        // Pure OLED black backdrop with subtle midnight radial atmosphere
+        canvas.drawColor(Color.BLACK)
+        val bgPaint = Paint().apply {
+            shader = LinearGradient(
+                0f, 0f, 0f, height.toFloat(),
+                intArrayOf(Color.parseColor("#04111F"), Color.BLACK, Color.parseColor("#030A12")),
+                null,
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
+
+        // Header branding
+        val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#38BDF8")
+            textSize = 34f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            letterSpacing = 0.14f
+        }
+        canvas.drawText("FLIGHTLOG // AVIATION DOSSIER", 64f, 88f, brandPaint)
+
+        val datePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#94A3B8")
+            textSize = 26f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        }
+        val routeSub = buildString {
+            if (flight.flightNumber.isNotBlank()) append("${flight.flightNumber} · ")
+            append(AircraftCatalog.findByCode(flight.aircraftCode).name)
+            append(" · ")
+            append(FlightFormatUtils.formatDateShort(flight.startTimeMs))
+        }
+        canvas.drawText(routeSub, 64f, 130f, datePaint)
+
+        // Big IATA Route Headline
+        val iataPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 108f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        }
+        val originTxt = flight.originIata.ifBlank { "DEP" }
+        val destTxt = flight.destIata.ifBlank { "ARR" }
+        canvas.drawText("$originTxt → $destTxt", 64f, 245f, iataPaint)
+
+        val cityPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#CBD5E1")
+            textSize = 30f
+        }
+        canvas.drawText("${flight.originName}  to  ${flight.destName}", 64f, 290f, cityPaint)
+
+        // World Map / Planet Globe Window
+        val mapRect = RectF(64f, 330f, width - 64f, 870f)
+        val mapBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#061321") }
+        canvas.drawRoundRect(mapRect, 28f, 28f, mapBgPaint)
+
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#1D3B56")
+            style = Paint.Style.STROKE
+            strokeWidth = 3f
+        }
+        canvas.drawRoundRect(mapRect, 28f, 28f, borderPaint)
+
+        canvas.save()
+        canvas.clipRect(mapRect)
+        drawMapInsideCard(canvas, mapRect, flight, points, countries)
+        canvas.restore()
+
+        // 6 Telemetry Metric Cards
+        val distM = maxOf(flight.distanceFlownM, flight.greatCircleDistanceM)
+        val durMs = ((flight.endTimeMs ?: flight.startTimeMs) - flight.startTimeMs)
+            .takeIf { it > 60_000L } ?: (flight.scheduledDurationMin * 60_000L)
+
+        val metrics = listOf(
+            "DISTANCE" to FlightFormatUtils.formatDistance(distM, units),
+            "DURATION" to FlightFormatUtils.formatDurationMs(durMs),
+            "MAX ALTITUDE" to FlightFormatUtils.formatAltitudeWithFl(flight.maxAltitudeM, units),
+            "MAX SPEED" to FlightFormatUtils.formatSpeed(flight.maxSpeedMps, units),
+            "COSMIC DOSE" to String.format(Locale.US, "%.1f µSv", flight.cosmicDoseMicroSv),
+            "LANDING / CO₂" to (flight.landingScore?.let { "$it/100 ${TurbulenceAndLandingEngine.landingGradeLabel(it)}" }
+                ?: String.format(Locale.US, "%.0f kg CO₂", flight.co2KgIcao))
+        )
+
+        val cardW = (width - 128f - 24f) / 2f
+        val cardH = 122f
+        val cardFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#0B1622") }
+        val cardStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#1B3146")
+            style = Paint.Style.STROKE
+            strokeWidth = 2f
+        }
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#7DD3FC")
+            textSize = 22f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            letterSpacing = 0.08f
+        }
+        val valPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 36f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        }
+
+        for (idx in metrics.indices) {
+            val col = idx % 2
+            val row = idx / 2
+            val left = 64f + col * (cardW + 24f)
+            val top = 905f + row * (cardH + 20f)
+            val rect = RectF(left, top, left + cardW, top + cardH)
+            canvas.drawRoundRect(rect, 20f, 20f, cardFill)
+            canvas.drawRoundRect(rect, 20f, 20f, cardStroke)
+            canvas.drawText(metrics[idx].first, left + 26f, top + 44f, labelPaint)
+            canvas.drawText(metrics[idx].second, left + 26f, top + 96f, valPaint)
+        }
+
+        val outDir = File(context.cacheDir, "cards").apply { mkdirs() }
+        val file = File(outDir, "FlightLog_${originTxt}_${destTxt}_${flight.id}.png")
+        FileOutputStream(file).use { out ->
+            bmp.compress(Bitmap.CompressFormat.PNG, 95, out)
+        }
+        bmp.recycle()
+        return file
+    }
+
+    private fun drawMapInsideCard(
+        canvas: Canvas,
+        rect: RectF,
+        flight: FlightEntity,
+        points: List<FlightPointEntity>,
+        countries: List<CountryPolygon>
+    ) {
+        val landFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#11263B")
+            style = Paint.Style.FILL
+        }
+        val landStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#24496B")
+            style = Paint.Style.STROKE
+            strokeWidth = 1.4f
+        }
+
+        // Equirectangular planet map fit
+        fun lonToX(lon: Double): Float = rect.left + ((lon + 180.0) / 360.0).toFloat() * rect.width()
+        fun latToY(lat: Double): Float = rect.top + ((90.0 - lat) / 180.0).toFloat() * rect.height()
+
+        for (c in countries) {
+            for (ring in c.rings) {
+                val path = Path()
+                val n = ring.size / 2
+                for (i in 0 until n) {
+                    val x = lonToX(ring[i * 2].toDouble())
+                    val y = latToY(ring[i * 2 + 1].toDouble())
+                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                path.close()
+                canvas.drawPath(path, landFill)
+                canvas.drawPath(path, landStroke)
+            }
+        }
+
+        // Great circle dashed route
+        if (flight.originLat != null && flight.originLon != null && flight.destLat != null && flight.destLon != null) {
+            val arc = AviationGeoMath.sampleGreatCircleArc(
+                flight.originLat, flight.originLon, flight.destLat, flight.destLon, 72
+            )
+            val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#38BDF8")
+                style = Paint.Style.STROKE
+                strokeWidth = 5f
+                pathEffect = DashPathEffect(floatArrayOf(12f, 8f), 0f)
+            }
+            drawGeoPolyline(canvas, arc.map { it.lat to it.lon }, ::lonToX, ::latToY, arcPaint)
+        }
+
+        // Recorded GPS path
+        if (points.size >= 2) {
+            val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#00E5FF")
+                style = Paint.Style.STROKE
+                strokeWidth = 6f
+                strokeCap = Paint.Cap.ROUND
+            }
+            drawGeoPolyline(canvas, points.map { it.lat to it.lon }, ::lonToX, ::latToY, trackPaint)
+        }
+
+        // Origin & Destination Pins
+        val pinPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#10B981") }
+        val destPinPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#F59E0B") }
+        flight.originLat?.let { oLat ->
+            flight.originLon?.let { oLon ->
+                canvas.drawCircle(lonToX(oLon), latToY(oLat), 10f, pinPaint)
+            }
+        }
+        flight.destLat?.let { dLat ->
+            flight.destLon?.let { dLon ->
+                canvas.drawCircle(lonToX(dLon), latToY(dLat), 10f, destPinPaint)
+            }
+        }
+    }
+
+    private fun drawGeoPolyline(
+        canvas: Canvas,
+        coords: List<Pair<Double, Double>>,
+        lonToX: (Double) -> Float,
+        latToY: (Double) -> Float,
+        paint: Paint
+    ) {
+        val path = Path()
+        var started = false
+        var prevLon = 0.0
+        for ((lat, lon) in coords) {
+            val x = lonToX(lon)
+            val y = latToY(lat)
+            if (!started || kotlin.math.abs(lon - prevLon) > 180.0) {
+                path.moveTo(x, y)
+                started = true
+            } else {
+                path.lineTo(x, y)
+            }
+            prevLon = lon
+        }
+        canvas.drawPath(path, paint)
+    }
+}

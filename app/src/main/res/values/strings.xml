@@ -1,0 +1,186 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FlightLog</string>
+    <string name="app_subtitle">Offline In-Flight Cockpit &amp; Planet Radar</string>
+
+    <!-- Navigation -->
+    <string name="nav_cockpit">Cockpit</string>
+    <string name="nav_planet_map">Planet</string>
+    <string name="nav_passport">Passport</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Widget & Notifications -->
+    <string name="widget_name">FlightLog Live Telemetry</string>
+    <string name="widget_description">Shows live altitude, flight progress, or FlightLog Passport stats on your home screen.</string>
+    <string name="notif_channel_tracking_name">Active Flight Tracking</string>
+    <string name="notif_channel_tracking_desc">Persistent telemetry notification while recording an active flight in Airplane Mode.</string>
+    <string name="notif_flight_starting">Initializing aviation GNSS &amp; cabin sensors…</string>
+    <string name="notif_flight_resuming">Resuming active flight recording…</string>
+
+    <!-- Cockpit -->
+    <string name="cockpit_ready_title">READY FOR DEPARTURE</string>
+    <string name="cockpit_ready_subtitle">Works 100% offline in Airplane Mode · 5,463 airports &amp; planet globe embedded</string>
+    <string name="alert_ear_pressure_title">Rapid Cabin Pressure Increase</string>
+    <string name="alert_ear_pressure_body">Cabin is descending quickly. Swallow, yawn, or gently equalize ear pressure now to prevent ear discomfort.</string>
+
+    <string name="metric_flown">FLOWN</string>
+    <string name="metric_progress">PROGRESS</string>
+    <string name="metric_remaining">REMAINING</string>
+    <string name="metric_ete">TIME LEFT (ETE)</string>
+    <string name="metric_tod">TOP OF DESCENT</string>
+    <string name="metric_xte">CROSS-TRACK</string>
+    <string name="metric_altitude">ALTITUDE</string>
+    <string name="metric_ground_speed">GROUND SPEED</string>
+    <string name="metric_vsi">VERTICAL SPEED</string>
+    <string name="metric_hdg_mag">TRACK / MAG HDG</string>
+    <string name="metric_cabin_alt">CABIN ALTITUDE</string>
+    <string name="metric_outside_oat">OUTSIDE ISA OAT</string>
+    <string name="metric_cabin_pressure">CABIN PRESSURE</string>
+    <string name="metric_fuselage_diff">FUSELAGE ΔP &amp; BOIL</string>
+    <string name="metric_cosmic_rate">COSMIC DOSE RATE</string>
+    <string name="metric_cosmic_total">FLIGHT DOSE</string>
+    <string name="metric_cabin_spo2">CABIN SpO₂ &amp; H₂O</string>
+    <string name="metric_dvt_stretch">NEXT STRETCH</string>
+
+    <!-- Sections -->
+    <string name="section_pfd">Primary Flight Display (PFD)</string>
+    <string name="section_world_clock">Multi-Zone Flight Clock</string>
+    <string name="section_cabin_atmosphere">Cabin Barometer &amp; ISA Atmosphere</string>
+    <string name="section_turbulence">Turbulence G-Meter &amp; Landing Scorer</string>
+    <string name="section_cosmic_health">Cosmic Radiation, Health &amp; Carbon</string>
+    <string name="section_flyover_sun">Window Sun Advisor &amp; What\'s Below Me</string>
+    <string name="section_diversion_radar">Nearest Diversion Airports (ETOPS)</string>
+    <string name="section_gnss_window">Window-Seat GNSS Satellite Skyplot</string>
+    <string name="section_lifetime_science">Lifetime Cosmic Dose &amp; Carbon</string>
+    <string name="section_flight_records">Personal Aviation Records</string>
+    <string name="section_jetlag_planner">Jet Lag Circadian Shift Planner</string>
+    <string name="section_flight_logbook">Flight Logbook (%1$d)</string>
+    <string name="section_flight_profile">Altitude, Cabin &amp; Speed Profile</string>
+    <string name="section_flight_dossier">Flight Dossier &amp; Physics</string>
+    <string name="section_sightings">In-Flight Sightings (%1$d)</string>
+    <string name="section_share_export">Story Card &amp; Aviation Exports</string>
+
+    <string name="side_left_window">Left Window (A)</string>
+    <string name="side_right_window">Right Window (F)</string>
+    <string name="side_either_window">Either Window</string>
+    <string name="tip_window_seat_gnss">Tip: Hold phone near window acrylic in Airplane Mode for strongest L1+L5 GNSS lock.</string>
+
+    <!-- Planet Map -->
+    <string name="map_planet_offline_title">OFFLINE PLANET RADAR</string>
+    <string name="chip_day_night">Day/Night</string>
+    <string name="chip_passport_arcs">My Routes</string>
+    <string name="chip_cities">Cities</string>
+    <string name="chip_airports">Airports</string>
+    <string name="hint_pinch_drag_planet">Drag to spin Earth · Pinch to zoom from Planet to Regional level</string>
+    <string name="btn_prefetch_corridor">Prefetch Corridor Tiles (Wi-Fi)</string>
+    <string name="btn_recenter">Recenter</string>
+
+    <!-- Passport & Records -->
+    <string name="passport_hero_title">PERSONAL FLIGHT PASSPORT</string>
+    <string name="stat_flights">Flights</string>
+    <string name="stat_distance">Distance</string>
+    <string name="stat_air_time">Air Time</string>
+    <string name="stat_airports">Airports</string>
+    <string name="stat_countries">Countries</string>
+    <string name="stat_continents">Continents</string>
+    <string name="label_lifetime_cosmic">Cumulative Cosmic Ionizing Radiation</string>
+    <string name="record_longest">Longest Flight</string>
+    <string name="record_highest">Highest Altitude</string>
+    <string name="record_fastest">Fastest Ground Speed</string>
+    <string name="record_smoothest">Smoothest Landing</string>
+    <string name="empty_logbook_hint">No flights recorded yet. Start a live in-flight session, run a Demo Flight Simulation, or log your past flights into your Passport.</string>
+
+    <!-- Dialogs & Planner -->
+    <string name="title_plan_live_flight">Plan Live In-Flight Session</string>
+    <string name="title_simulate_flight">Simulate Flight (Offline Demo)</string>
+    <string name="title_log_past_flight">Log Completed Past Flight</string>
+    <string name="title_sim_presets">Demo Flight Simulator</string>
+    <string name="desc_sim_presets">Test the live cockpit, 3D planet globe, day/night terminator, cabin pressurization curve, turbulence &amp; landing scorer right from the ground:</string>
+    <string name="title_log_sighting">Log In-Flight Sighting</string>
+    <string name="mode_live_gnss">Live GNSS</string>
+    <string name="mode_simulate">Simulate</string>
+    <string name="mode_log_past">Log Past</string>
+    <string name="label_select_origin">Select Departure Airport</string>
+    <string name="label_select_dest">Select Arrival Airport</string>
+    <string name="label_from">FROM</string>
+    <string name="label_to">TO</string>
+    <string name="tap_to_choose">Tap to pick</string>
+    <string name="label_flight_no">Flight #</string>
+    <string name="label_seat">Seat</string>
+    <string name="label_airline_opt">Airline (optional)</string>
+    <string name="label_aircraft_type">Aircraft Type</string>
+    <string name="label_cabin_class">Cabin Class</string>
+    <string name="label_notes_opt">Notes (optional)</string>
+    <string name="label_preflight_briefing">PRE-FLIGHT INTELLIGENCE BRIEFING</string>
+    <string name="hint_search_airport">Search IATA, ICAO, city or airport…</string>
+    <string name="label_sighting_title">Sighting Title</string>
+
+    <!-- Buttons -->
+    <string name="btn_start_flight">Start Flight</string>
+    <string name="btn_start_sim">Launch Simulation</string>
+    <string name="btn_save_passport">Save to Passport</string>
+    <string name="btn_demo_sim">Demo Sim</string>
+    <string name="btn_custom_sim_route">Pick Custom Origin → Destination</string>
+    <string name="btn_pause">Pause</string>
+    <string name="btn_resume">Resume</string>
+    <string name="btn_end_flight">End Flight</string>
+    <string name="btn_log_sighting">Sighting</string>
+    <string name="btn_planet_map">Planet Map</string>
+    <string name="btn_log_past_flight">Log Past Flight</string>
+    <string name="btn_replay">Replay</string>
+    <string name="btn_share_story_card">Share 1080×1350 OLED Story Card</string>
+    <string name="btn_cancel">Cancel</string>
+    <string name="btn_close">Close</string>
+    <string name="btn_save">Save</string>
+    <string name="btn_back">Back</string>
+    <string name="btn_delete">Delete</string>
+    <string name="btn_change">Change</string>
+    <string name="btn_clear_cache">Clear Cache</string>
+    <string name="btn_backup_json">Backup JSON</string>
+    <string name="btn_import_track">Import Track</string>
+    <string name="btn_check_loghub_updates">Check Updates in LogHub</string>
+    <string name="btn_skip">Skip</string>
+    <string name="btn_next">Next</string>
+    <string name="btn_grant_and_fly">Enable &amp; Fly</string>
+
+    <!-- Settings -->
+    <string name="settings_section_units">Aviation Units &amp; Coordinates</string>
+    <string name="settings_unit_system">Unit System</string>
+    <string name="settings_coord_format">Coordinate Format</string>
+    <string name="settings_section_flight_defaults">Flight Defaults</string>
+    <string name="settings_home_airport">Home Airport</string>
+    <string name="settings_rfi_title">Include Non-CO₂ Contrail RFI (1.9×)</string>
+    <string name="settings_rfi_desc">Show climate-equivalent emissions alongside direct ICAO Jet-A1 CO₂.</string>
+    <string name="settings_section_sensors">In-Flight Sensors &amp; Cabin Health</string>
+    <string name="settings_dr_title">Faraday Cabin Dead-Reckoning Fallback</string>
+    <string name="settings_dr_desc">Automatically project cruise position along the Great Circle route when in-cabin GNSS drops for &gt;18s.</string>
+    <string name="settings_ear_alert_title">Ear-Equalization Pressure Alert</string>
+    <string name="settings_ear_alert_desc">Warn when cabin barometer detects rapid descent pressurization (&gt;2.2 hPa/min).</string>
+    <string name="settings_health_title">Cabin Health &amp; DVT Reminders</string>
+    <string name="settings_health_desc">Track SpO₂ hypoxia estimate, hydration target, and 90-min DVT leg-stretch intervals.</string>
+    <string name="settings_section_offline_maps">Offline Planet Map &amp; Tile Cache</string>
+    <string name="settings_online_tiles_title">Allow Opt-In Pre-Flight Map Tiles</string>
+    <string name="settings_online_tiles_desc">Optional OSM/CartoDark/OpenTopo tiles when on Wi-Fi. Offline Natural Earth globe always works in Airplane Mode.</string>
+    <string name="settings_section_appearance">Appearance &amp; Language</string>
+    <string name="settings_theme">Theme</string>
+    <string name="theme_oled">OLED Black</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_system">System</string>
+    <string name="settings_language">Language</string>
+    <string name="lang_system">System</string>
+    <string name="lang_en">English</string>
+    <string name="lang_lv">Latviešu</string>
+    <string name="settings_section_data">Backup &amp; Universal Import</string>
+    <string name="settings_section_updates">LogHub Suite Updates</string>
+    <string name="settings_loghub_desc">FlightLog is part of the Log Suite (VoltLog, WiCellLog, VektorLog, FlightLog). Use LogHub for verified one-tap &amp; silent background updates.</string>
+    <string name="about_flightlog_body">100% local-first aviation telemetry cockpit, 3D planet globe &amp; offline vector world map (Natural Earth 110m &amp; OurAirports public domain datasets), FAA CARI/ICRP cosmic dose estimator, ICAO/RFI carbon ledger, cabin barometry, turbulence G-meter, and personal flight passport.</string>
+
+    <!-- Onboarding -->
+    <string name="onboard_step1_title">100% Offline Planet Globe</string>
+    <string name="onboard_step1_body">FlightLog embeds all 177 world countries, 253 major cities, and 5,463 commercial airports right inside the app so you always know exactly where you are on Earth in Airplane Mode.</string>
+    <string name="onboard_step2_title">Window-Seat GNSS &amp; Cabin Sensors</string>
+    <string name="onboard_step2_body">GPS/Galileo satellites work passively in Airplane Mode with zero cellular or Wi-Fi! Hold your phone near the window acrylic for best altitude &amp; speed lock, while the barometer measures true cabin pressure.</string>
+    <string name="onboard_step3_title">Ready for Takeoff</string>
+    <string name="onboard_step3_body">Grant Location permission for passive GNSS tracking and Notifications for the persistent in-flight cockpit bar. You can also test everything on the ground using Demo Flight Simulation.</string>
+</resources>

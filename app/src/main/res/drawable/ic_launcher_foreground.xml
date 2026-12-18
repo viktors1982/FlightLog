@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer planet globe ring -->
+    <path
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="2.4"
+        android:fillColor="#00000000"
+        android:pathData="M54,24 A30,30 0 1,0 54,84 A30,30 0 1,0 54,24 Z" />
+    <!-- Equator and meridian arcs -->
+    <path
+        android:strokeColor="#1E4D6B"
+        android:strokeWidth="1.5"
+        android:fillColor="#00000000"
+        android:pathData="M24,54 Q54,66 84,54" />
+    <path
+        android:strokeColor="#1E4D6B"
+        android:strokeWidth="1.5"
+        android:fillColor="#00000000"
+        android:pathData="M54,24 Q68,54 54,84" />
+    <!-- Great Circle flight arc -->
+    <path
+        android:strokeColor="#00E5FF"
+        android:strokeWidth="2.6"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M31,66 Q50,36 74,40" />
+    <!-- Aircraft silhouette -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M71,36 L58,42 L48,34 L45,36 L52,46 L42,51 L38,48 L36,50 L41,56 L45,62 L47,60 L45,55 L56,51 L60,62 L63,60 L62,48 L74,42 C76,41 77,39 76,37 C75,35 73,35 71,36 Z" />
+</vector>

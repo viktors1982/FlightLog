@@ -1,0 +1,181 @@
+package com.flightlog.aviation.domain
+
+import com.flightlog.aviation.data.local.FlightEntity
+import com.flightlog.aviation.data.local.FlightNoteEntity
+import com.flightlog.aviation.data.local.FlightPointEntity
+import com.flightlog.aviation.data.model.CabinClass
+import com.flightlog.aviation.data.model.FlightNoteCategory
+import com.flightlog.aviation.data.model.FlightPhase
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class PassportExportImportAndAssetsTest {
+
+    private fun assetsDir(): File {
+        val candidates = listOf(
+            File("src/main/assets"),
+            File("app/src/main/assets")
+        )
+        return candidates.first { it.isDirectory }
+    }
+
+    @Test
+    fun bundledOfflineAssetsParseCleanlyAndResolveRealWorldGeography() {
+        val dir = assetsDir()
+        val countries = WorldGeoAssetParser.parseCountriesJson(File(dir, "world_countries.json").readText(Charsets.UTF_8))
+        val airports = File(dir, "world_airports.tsv").inputStream().use { WorldGeoAssetParser.parseAirportsTsv(it) }
+        val cities = File(dir, "world_cities.tsv").inputStream().use { WorldGeoAssetParser.parseCitiesTsv(it) }
+
+        assertTrue("Expected >= 170 bundled countries, got ${countries.size}", countries.size >= 170)
+        assertTrue("Expected >= 5000 bundled commercial airports, got ${airports.size}", airports.size >= 5000)
+        assertTrue("Expected >= 240 bundled cities, got ${cities.size}", cities.size >= 240)
+
+        // Verify key airports exist offline
+        val byIata = airports.associateBy { it.iata }
+        for (code in listOf("RIX", "TLL", "VNO", "LHR", "JFK", "FRA", "DXB", "HND", "SYD", "LAX")) {
+            assertNotNull("Expected bundled airport $code", byIata[code])
+        }
+
+        // Verify offline country resolution (point-in-polygon)
+        val (lvName, lvIso) = FlyoverAndDiversionEngine.resolveCountry(56.949, 24.105, countries)
+        assertEquals("LV", lvIso)
+        assertTrue(lvName.contains("Latvia", ignoreCase = true))
+
+        val (oceanName, oceanIso) = FlyoverAndDiversionEngine.resolveCountry(40.0, -35.0, countries)
+        assertEquals("INT", oceanIso)
+        assertTrue(oceanName.contains("International"))
+
+        // Verify "What's Below Me?" & Diversion Radar over Riga and mid-Atlantic ETOPS
+        val flyoverRiga = FlyoverAndDiversionEngine.analyze(56.95, 24.10, 11_000.0, 230f, 255.0, 17.5, countries, cities, airports)
+        assertTrue(flyoverRiga.nearbyCities.any { it.name.equals("Riga", ignoreCase = true) })
+        assertTrue(flyoverRiga.diversionAirports.any { it.airport.iata == "RIX" })
+        assertTrue(flyoverRiga.diversionAirports.first().withinGlideRange)
+
+        val midOceanDiv = FlyoverAndDiversionEngine.findNearestDiversionAirports(42.0, -35.0, 11_500.0, 240f, 19.0, airports)
+        assertTrue("Mid-Atlantic ETOPS must still return nearest diversion hubs", midOceanDiv.isNotEmpty())
+    }
+
+    @Test
+    fun flightSimulatorCompletesPacificAntimeridianFlightSmoothly() {
+        val dir = assetsDir()
+        val airports = File(dir, "world_airports.tsv").inputStream().use { WorldGeoAssetParser.parseAirportsTsv(it) }
+            .associateBy { it.iata }
+        val lax = airports["LAX"]!!
+        val syd = airports["SYD"]!!
+        val b789 = AircraftCatalog.findByCode("B789")
+
+        val takeoff = FlightSimulatorEngine.sampleAtProgress(lax, syd, b789, 0.03)
+        val cruise = FlightSimulatorEngine.sampleAtProgress(lax, syd, b789, 0.50)
+        val approach = FlightSimulatorEngine.sampleAtProgress(lax, syd, b789, 0.988)
+        val landed = FlightSimulatorEngine.sampleAtProgress(lax, syd, b789, 1.0)
+
+        assertTrue(takeoff.takeoffHorizG > 0.2f)
+        assertTrue("Cruise altitude should exceed 10,000m, got ${cruise.altitudeM}", cruise.altitudeM > 10_000.0)
+        assertTrue("Dreamliner cabin pressure should correspond to ~6,000 ft (~812 hPa)", cruise.cabinPressureHpa in 790.0..840.0)
+        assertTrue("Approach touchdown should register >1.1g spike", approach.verticalG >= 1.15f)
+        assertTrue(landed.isFinished)
+    }
+
+    @Test
+    fun passportStatisticsAndUniversalExportImportRoundTrips() {
+        val now = 1_734_500_000_000L
+        val flight = FlightEntity(
+            id = 7L,
+            title = "RIX → LHR · BT651",
+            flightNumber = "BT651",
+            airline = "airBaltic",
+            aircraftCode = "A223",
+            cabinClass = CabinClass.ECONOMY,
+            originIata = "RIX",
+            originName = "Riga",
+            originCountry = "LV",
+            originContinent = "EU",
+            originLat = 56.9208,
+            originLon = 23.9707,
+            destIata = "LHR",
+            destName = "London",
+            destCountry = "GB",
+            destContinent = "EU",
+            destLat = 51.4707,
+            destLon = -0.4599,
+            startTimeMs = now,
+            endTimeMs = now + 10_800_000L,
+            distanceFlownM = 1_720_000.0,
+            greatCircleDistanceM = 1_695_000.0,
+            maxAltitudeM = 11_582.0,
+            maxSpeedMps = 248f,
+            avgSpeedMps = 160f,
+            landingScore = 94,
+            peakLandingG = 1.12f,
+            cosmicDoseMicroSv = 14.5,
+            co2KgIcao = 135.0,
+            co2eKgRfi = 256.5,
+            timezoneDeltaHours = -2.0
+        )
+        val simFlight = flight.copy(id = 8L, isSimulated = true)
+
+        val statsRealOnly = FlightPassportEngine.compute(listOf(flight, simFlight), includeSimulated = false)
+        assertEquals(1, statsRealOnly.totalFlights)
+        assertEquals(2, statsRealOnly.uniqueAirports)
+        assertEquals(2, statsRealOnly.uniqueCountries)
+        assertEquals(1, statsRealOnly.uniqueContinents)
+        assertEquals(1720.0, statsRealOnly.totalDistanceKm, 1.0)
+        assertTrue(statsRealOnly.earthCircumferences > 0.04)
+
+        val statsAll = FlightPassportEngine.compute(listOf(flight, simFlight), includeSimulated = true)
+        assertEquals(2, statsAll.totalFlights)
+
+        // Build sample points & sightings
+        val pts = listOf(
+            FlightPointEntity(1L, 7L, now, 56.9208, 23.9707, 50.0, 80f, 255f, 10f, 5f, 1012.0, 12.0, 1.05f, FlightPhase.TAKEOFF),
+            FlightPointEntity(2L, 7L, now + 3_600_000L, 54.5, 11.5, 11_582.0, 240f, 255f, 0f, 6f, 775.0, 2200.0, 1.00f, FlightPhase.CRUISE),
+            FlightPointEntity(3L, 7L, now + 10_800_000L, 51.4707, -0.4599, 25.0, 65f, 260f, -3f, 5f, 1010.0, 28.0, 1.12f, FlightPhase.LANDED)
+        )
+        val notes = listOf(
+            FlightNoteEntity(1L, 7L, now + 3_600_000L, 54.5, 11.5, 11_582.0, 240f, FlightNoteCategory.LANDMARK, "Baltic Sea", "Clear skies", "Kiel")
+        )
+
+        // 1. Lossless Backup JSON round-trip
+        val json = FlightExporter.toBackupJson(listOf(flight), mapOf(7L to pts), mapOf(7L to notes))
+        val restoredJson = FlightImporter.importAuto(json)
+        assertEquals(1, restoredJson.size)
+        assertEquals("RIX", restoredJson[0].flight.originIata)
+        assertEquals(3, restoredJson[0].points.size)
+        assertEquals(1, restoredJson[0].notes.size)
+
+        // 2. GPX 1.1 round-trip
+        val gpx = FlightExporter.toGpx(flight, pts, notes)
+        val restoredGpx = FlightImporter.importAuto(gpx)
+        assertEquals(1, restoredGpx.size)
+        assertEquals(3, restoredGpx[0].points.size)
+
+        // 3. 3D KML round-trip (verifying altitudeMode absolute + extrude 1)
+        val kml = FlightExporter.toKml3D(flight, pts, notes)
+        assertTrue(kml.contains("<altitudeMode>absolute</altitudeMode>") && kml.contains("<extrude>1</extrude>"))
+        val restoredKml = FlightImporter.importAuto(kml)
+        assertEquals(1, restoredKml.size)
+        assertTrue(restoredKml[0].points.size >= 3)
+
+        // 4. GeoJSON round-trip
+        val gj = FlightExporter.toGeoJson(flight, pts, notes)
+        val restoredGj = FlightImporter.importAuto(gj)
+        assertEquals(1, restoredGj.size)
+        assertEquals(3, restoredGj[0].points.size)
+
+        // 5. FAI IGC round-trip
+        val igc = FlightExporter.toIgc(flight, pts)
+        val restoredIgc = FlightImporter.importAuto(igc)
+        assertEquals(1, restoredIgc.size)
+        assertEquals(3, restoredIgc[0].points.size)
+        assertEquals(56.92, restoredIgc[0].points[0].lat, 0.02)
+
+        // 6. CSV & Markdown Dossier
+        val csv = FlightExporter.toCsv(pts)
+        assertTrue(csv.lines().size >= 4)
+        val md = FlightExporter.toMarkdownDossier(flight, notes)
+        assertTrue(md.contains("RIX") && md.contains("LHR") && md.contains("Baltic Sea"))
+    }
+}

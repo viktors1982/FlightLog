@@ -1,0 +1,186 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FlightLog</string>
+    <string name="app_subtitle">Bezsaistes lidojumu kabīne un planētas radars</string>
+
+    <!-- Navigation -->
+    <string name="nav_cockpit">Kabīne</string>
+    <string name="nav_planet_map">Planēta</string>
+    <string name="nav_passport">Pase</string>
+    <string name="nav_settings">Iestatījumi</string>
+
+    <!-- Widget & Notifications -->
+    <string name="widget_name">FlightLog telemetrija</string>
+    <string name="widget_description">Rāda lidojuma augstumu, progresu vai FlightLog Pases statistiku sākuma ekrānā.</string>
+    <string name="notif_channel_tracking_name">Aktīvs lidojuma ieraksts</string>
+    <string name="notif_channel_tracking_desc">Pastāvīgs telemetrijas paziņojums lidojuma laikā lidmašīnas režīmā.</string>
+    <string name="notif_flight_starting">Palaiž aviācijas GNSS un salona sensorus…</string>
+    <string name="notif_flight_resuming">Atjauno aktīvā lidojuma ierakstu…</string>
+
+    <!-- Cockpit -->
+    <string name="cockpit_ready_title">GATAVS IZLIDOŠANAI</string>
+    <string name="cockpit_ready_subtitle">Darbojas 100% bezsaistē lidmašīnas režīmā · Iebūvētas 5 463 lidostas un planētas globuss</string>
+    <string name="alert_ear_pressure_title">Straujāks salona spiediena kāpums</string>
+    <string name="alert_ear_pressure_body">Salons strauji pazeminās nolaišanās laikā. Norij siekalas, nožāvājies vai izlīdzini spiedienu ausīs.</string>
+
+    <string name="metric_flown">NOLIDOTS</string>
+    <string name="metric_progress">PROGRESS</string>
+    <string name="metric_remaining">PALICIS</string>
+    <string name="metric_ete">ATLIKUŠAIS LAIKS</string>
+    <string name="metric_tod">NOLAIŠANĀS SĀKUMS</string>
+    <string name="metric_xte">NOVIRZE NO KURSA</string>
+    <string name="metric_altitude">AUGSTUMS</string>
+    <string name="metric_ground_speed">ZEMES ĀTRUMS</string>
+    <string name="metric_vsi">VERTIKĀLAIS ĀTRUMS</string>
+    <string name="metric_hdg_mag">KURSS / MAGNĒT.</string>
+    <string name="metric_cabin_alt">SALONA AUGSTUMS</string>
+    <string name="metric_outside_oat">ĀRA ISA TEMP.</string>
+    <string name="metric_cabin_pressure">SALONA SPIEDIENS</string>
+    <string name="metric_fuselage_diff">KORPUSA ΔP UN VIRŠ.</string>
+    <string name="metric_cosmic_rate">KOSMISKĀ RADIĀCIJA</string>
+    <string name="metric_cosmic_total">LIDOJUMA DOZA</string>
+    <string name="metric_cabin_spo2">SALONA SpO₂ UN H₂O</string>
+    <string name="metric_dvt_stretch">NĀKAMĀ IZSTIEPŠANĀS</string>
+
+    <!-- Sections -->
+    <string name="section_pfd">Galvenais lidojuma displejs (PFD)</string>
+    <string name="section_world_clock">Daudzzonu lidojuma pulkstenis</string>
+    <string name="section_cabin_atmosphere">Salona barometrs un ISA atmosfēra</string>
+    <string name="section_turbulence">Turbulences G-metrs un nosēšanās vērtētājs</string>
+    <string name="section_cosmic_health">Kosmiskā radiācija, veselība un CO₂</string>
+    <string name="section_flyover_sun">Saules logs un kas ir zem mums</string>
+    <string name="section_diversion_radar">Tuvākās rezerves lidostas (ETOPS)</string>
+    <string name="section_gnss_window">Loga vietas GNSS satelītu radars</string>
+    <string name="section_lifetime_science">Kopējā radiācija un oglekļa pēda</string>
+    <string name="section_flight_records">Personīgie aviācijas rekordi</string>
+    <string name="section_jetlag_planner">Jet Lag diennakts ritma plānotājs</string>
+    <string name="section_flight_logbook">Lidojumu žurnāls (%1$d)</string>
+    <string name="section_flight_profile">Augstuma, salona un ātruma profils</string>
+    <string name="section_flight_dossier">Lidojuma dosjē un fizika</string>
+    <string name="section_sightings">Lidojuma novērojumi (%1$d)</string>
+    <string name="section_share_export">Kartīte un aviācijas eksports</string>
+
+    <string name="side_left_window">Kreisais logs (A)</string>
+    <string name="side_right_window">Labais logs (F)</string>
+    <string name="side_either_window">Jebkurš logs</string>
+    <string name="tip_window_seat_gnss">Padoms: lidmašīnas režīmā turi telefonu pie loga stikla stabilākai L1+L5 GNSS uztveršanai.</string>
+
+    <!-- Planet Map -->
+    <string name="map_planet_offline_title">BEZSAISTES PLANĒTAS RADARS</string>
+    <string name="chip_day_night">Diena/Nakts</string>
+    <string name="chip_passport_arcs">Mani maršruti</string>
+    <string name="chip_cities">Pilsētas</string>
+    <string name="chip_airports">Lidostas</string>
+    <string name="hint_pinch_drag_planet">Velc, lai grieztu Zemi · Tuvini no planētas līdz reģionam</string>
+    <string name="btn_prefetch_corridor">Kešot koridora karti (Wi-Fi)</string>
+    <string name="btn_recenter">Centrēt</string>
+
+    <!-- Passport & Records -->
+    <string name="passport_hero_title">PERSONĪGĀ LIDOJUMU PASE</string>
+    <string name="stat_flights">Lidojumi</string>
+    <string name="stat_distance">Attālums</string>
+    <string name="stat_air_time">Lidojumā</string>
+    <string name="stat_airports">Lidostas</string>
+    <string name="stat_countries">Valstis</string>
+    <string name="stat_continents">Kontinenti</string>
+    <string name="label_lifetime_cosmic">Kopējā kosmiskā jonizējošā radiācija</string>
+    <string name="record_longest">Garākais lidojums</string>
+    <string name="record_highest">Lielākais augstums</string>
+    <string name="record_fastest">Lielākais zemes ātrums</string>
+    <string name="record_smoothest">Maigākā nosēšanās</string>
+    <string name="empty_logbook_hint">Vēl nav ierakstītu lidojumu. Sāc tiešraides lidojumu, palaid Demo simulatoru vai pievieno iepriekšējos lidojumus savā Pasē.</string>
+
+    <!-- Dialogs & Planner -->
+    <string name="title_plan_live_flight">Plānot tiešraides lidojumu</string>
+    <string name="title_simulate_flight">Simulēt lidojumu (bezsaistes demo)</string>
+    <string name="title_log_past_flight">Pievienot iepriekšēju lidojumu</string>
+    <string name="title_sim_presets">Demo lidojumu simulators</string>
+    <string name="desc_sim_presets">Izmēģini kabīni, 3D planētas globusu, dienas/nakts līniju, salona spiedienu, turbulenci un nosēšanās vērtētāju uz zemes:</string>
+    <string name="title_log_sighting">Piefiksēt lidojuma novērojumu</string>
+    <string name="mode_live_gnss">Tiešraide</string>
+    <string name="mode_simulate">Simulācija</string>
+    <string name="mode_log_past">Vēsture</string>
+    <string name="label_select_origin">Izvēlies izlidošanas lidostu</string>
+    <string name="label_select_dest">Izvēlies galamērķa lidostu</string>
+    <string name="label_from">NO</string>
+    <string name="label_to">UZ</string>
+    <string name="tap_to_choose">Uzspied</string>
+    <string name="label_flight_no">Reiss #</string>
+    <string name="label_seat">Vieta</string>
+    <string name="label_airline_opt">Aviokompānija (neoblig.)</string>
+    <string name="label_aircraft_type">Lidmašīnas tips</string>
+    <string name="label_cabin_class">Klase</string>
+    <string name="label_notes_opt">Piezīmes (neoblig.)</string>
+    <string name="label_preflight_briefing">PIRMSLIDOJUMA KOPSAVILKUMS</string>
+    <string name="hint_search_airport">Meklē IATA, ICAO, pilsētu vai lidostu…</string>
+    <string name="label_sighting_title">Novērojuma nosaukums</string>
+
+    <!-- Buttons -->
+    <string name="btn_start_flight">Sākt lidojumu</string>
+    <string name="btn_start_sim">Palaist simulāciju</string>
+    <string name="btn_save_passport">Saglabāt Pasē</string>
+    <string name="btn_demo_sim">Demo Sim</string>
+    <string name="btn_custom_sim_route">Izvēlēties savu maršrutu</string>
+    <string name="btn_pause">Pauze</string>
+    <string name="btn_resume">Turpināt</string>
+    <string name="btn_end_flight">Beigt lidojumu</string>
+    <string name="btn_log_sighting">Novērojums</string>
+    <string name="btn_planet_map">Planētas karte</string>
+    <string name="btn_log_past_flight">Pievienot bijušu lidojumu</string>
+    <string name="btn_replay">Atskaņot</string>
+    <string name="btn_share_story_card">Dalīties ar 1080×1350 OLED kartīti</string>
+    <string name="btn_cancel">Atcelt</string>
+    <string name="btn_close">Aizvērt</string>
+    <string name="btn_save">Saglabāt</string>
+    <string name="btn_back">Atpakaļ</string>
+    <string name="btn_delete">Dzēst</string>
+    <string name="btn_change">Mainīt</string>
+    <string name="btn_clear_cache">Notīrīt kešu</string>
+    <string name="btn_backup_json">Rezerves JSON</string>
+    <string name="btn_import_track">Importēt</string>
+    <string name="btn_check_loghub_updates">Pārbaudīt atjauninājumus LogHub</string>
+    <string name="btn_skip">Izlaist</string>
+    <string name="btn_next">Tālāk</string>
+    <string name="btn_grant_and_fly">Atļaut un lidot</string>
+
+    <!-- Settings -->
+    <string name="settings_section_units">Mērvienības un koordinātas</string>
+    <string name="settings_unit_system">Mērvienību sistēma</string>
+    <string name="settings_coord_format">Koordinātu formāts</string>
+    <string name="settings_section_flight_defaults">Lidojuma noklusējumi</string>
+    <string name="settings_home_airport">Mājas lidosta</string>
+    <string name="settings_rfi_title">Iekļaut ne-CO₂ kondensācijas RFI (1.9×)</string>
+    <string name="settings_rfi_desc">Rādīt klimata ekvivalentu līdzās tiešajam ICAO Jet-A1 CO₂.</string>
+    <string name="settings_section_sensors">Lidojuma sensori un veselība</string>
+    <string name="settings_dr_title">Faradeja salona Dead-Reckoning rezerve</string>
+    <string name="settings_dr_desc">Automātiski prognozē pozīciju pa lielā loka maršrutu, ja salonā GNSS pazūd &gt;18 sek.</string>
+    <string name="settings_ear_alert_title">Ausu spiediena brīdinājums</string>
+    <string name="settings_ear_alert_desc">Brīdina, kad salona barometrs fiksē strauju spiediena kāpumu nolaišanās laikā (&gt;2.2 hPa/min).</string>
+    <string name="settings_health_title">Salona veselības un DVT atgādinājumi</string>
+    <string name="settings_health_desc">Seko SpO₂ līmenim, šķidruma normai un 90 min izstiepšanās intervāliem.</string>
+    <string name="settings_section_offline_maps">Bezsaistes planētas karte un flīžu kešs</string>
+    <string name="settings_online_tiles_title">Atļaut pirmslidojuma karšu flīzes</string>
+    <string name="settings_online_tiles_desc">Izvēles OSM/CartoDark/OpenTopo flīzes caur Wi-Fi. Natural Earth globuss vienmēr darbojas bezsaistē.</string>
+    <string name="settings_section_appearance">Izskats un valoda</string>
+    <string name="settings_theme">Tēma</string>
+    <string name="theme_oled">OLED Melna</string>
+    <string name="theme_dark">Tumšā</string>
+    <string name="theme_light">Gaišā</string>
+    <string name="theme_system">Sistēmas</string>
+    <string name="settings_language">Valoda</string>
+    <string name="lang_system">Sistēmas</string>
+    <string name="lang_en">English</string>
+    <string name="lang_lv">Latviešu</string>
+    <string name="settings_section_data">Rezerves kopija un universāls imports</string>
+    <string name="settings_section_updates">LogHub lietotņu atjauninājumi</string>
+    <string name="settings_loghub_desc">FlightLog ir Log Suite daļa (VoltLog, WiCellLog, VektorLog, FlightLog). Izmanto LogHub drošiem un klusiem atjauninājumiem.</string>
+    <string name="about_flightlog_body">100% lokāla aviācijas telemetrijas kabīne, 3D planētas globuss un bezsaistes pasaules karte (Natural Earth 110m un OurAirports dati), FAA CARI/ICRP kosmiskās radiācijas modelis, ICAO/RFI oglekļa pēda, salona barometrija, turbulences G-metrs un personīgā lidojumu pase.</string>
+
+    <!-- Onboarding -->
+    <string name="onboard_step1_title">100% bezsaistes planētas globuss</string>
+    <string name="onboard_step1_body">FlightLog iekļauj 177 pasaules valstis, 253 pilsētas un 5 463 lidostas tieši lietotnē, lai lidmašīnas režīmā vienmēr redzētu, kur uz Zemes atrodaties.</string>
+    <string name="onboard_step2_title">Loga vietas GNSS un salona sensori</string>
+    <string name="onboard_step2_body">GPS/Galileo uztvērējs darbojas pasīvi arī lidmašīnas režīmā bez interneta! Turi telefonu pie loga labākam signālam, kamēr barometrs mēra reālo salona spiedienu.</string>
+    <string name="onboard_step3_title">Gatavs pacelšanai</string>
+    <string name="onboard_step3_body">Piešķir atrašanās vietas atļauju pasīvai GNSS uztveršanai un paziņojumus lidojuma joslai. Visu vari izmēģināt arī uz zemes ar Demo lidojumu simulatoru.</string>
+</resources>
